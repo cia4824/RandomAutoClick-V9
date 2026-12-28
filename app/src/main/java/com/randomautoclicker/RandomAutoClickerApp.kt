@@ -100,12 +100,14 @@ object ClickerPreferences {
     private const val KEY_BAR_COLLAPSED = "floating_bar_collapsed"
     private const val KEY_RECORD_ON_RUN = "record_on_run_enabled"
     private const val KEY_TOUCH_ENGINE = "touch_engine"
+    private const val KEY_TRIGGER_TARGETS_HIDDEN = "trigger_targets_hidden"
 
     const val ENGINE_ACCESSIBILITY = "accessibility"
     const val ENGINE_SHIZUKU = "shizuku"
 
     const val APP_MODE_STANDARD = "standard"
     const val APP_MODE_MACRO = "macro"
+    const val APP_MODE_TRIGGER_MAP = "trigger_map"
 
     const val TRIGGER_MODE_HOLD = "hold"
     const val TRIGGER_MODE_TAP = "tap"
@@ -118,15 +120,17 @@ object ClickerPreferences {
     const val MIN_INTERVAL_MS = 0L
     const val MIN_HOLD_MS = 10L
     const val MAX_STEPS = 15
-    const val MAX_TRIGGERS = 4
+    const val MAX_TRIGGERS = 10
     const val MIN_TRIGGER_SIZE_DP = 40
     const val MAX_TRIGGER_SIZE_DP = 130
+    val DEFAULT_TRIGGER_NAMES = arrayOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J")
 
-    const val DEFAULT_APP_MODE = "standard"
+    const val DEFAULT_APP_MODE = "trigger_map"
+    const val DEFAULT_TRIGGER_TARGETS_HIDDEN = false
     const val DEFAULT_MACRO_STEPS_RAW = "15,15,15,25;110,110,15,25"
     const val DEFAULT_MIN_INTERVAL = 400L
     const val DEFAULT_MAX_INTERVAL = 1200L
-    const val DEFAULT_RADIUS = 38f
+    const val DEFAULT_RADIUS = 0f
     const val DEFAULT_MIN_HOLD = 15L
     const val DEFAULT_MAX_HOLD = 25L
     const val DEFAULT_RANDOM_ORDER = false
@@ -134,15 +138,15 @@ object ClickerPreferences {
     const val DEFAULT_START_DELAY = 0L
     const val DEFAULT_RUN_DURATION = 300L
     const val DEFAULT_STOP_CYCLES = 10L
-    const val DEFAULT_ANTI_DETECT = true
+    const val DEFAULT_ANTI_DETECT = false
     const val DEFAULT_ANTI_INT_JITTER = 12L
     const val DEFAULT_ANTI_RADIUS = 4f
     const val DEFAULT_ANTI_HOLD_JITTER = 5L
     const val DEFAULT_TRIGGER_ENABLED = true
-    const val DEFAULT_TRIGGER_SIZE = 70
+    const val DEFAULT_TRIGGER_SIZE = 48
     const val DEFAULT_TRIGGER_MODE = "hold"
-    const val DEFAULT_TRIGGER_LOCKED = false
-    const val DEFAULT_TRIGGERS_JSON = "[{\"id\":\"trig-1\",\"name\":\"MACRO\",\"enabled\":true,\"sizePx\":70,\"mode\":\"hold\",\"locked\":false,\"macroProfileId\":\"preset-105-10\"}]"
+    const val DEFAULT_TRIGGER_LOCKED = true
+    const val DEFAULT_TRIGGERS_JSON = "[{\"id\":\"trig-1\",\"name\":\"MACRO\",\"enabled\":true,\"sizePx\":48,\"mode\":\"hold\",\"locked\":true,\"macroProfileId\":null,\"minIntervalMs\":104,\"maxIntervalMs\":104,\"minHoldMs\":15,\"maxHoldMs\":15,\"targetX\":0.472,\"targetY\":0.531},{\"id\":\"trig-my7tfdo1-2\",\"name\":\"B\",\"enabled\":true,\"sizePx\":60,\"mode\":\"hold\",\"locked\":true,\"macroProfileId\":null,\"minIntervalMs\":20,\"maxIntervalMs\":45,\"minHoldMs\":15,\"maxHoldMs\":25,\"targetX\":0.611,\"targetY\":0.521}]"
     const val DEFAULT_BAR_VISIBLE = true
     const val DEFAULT_BAR_COLLAPSED = false
     const val DEFAULT_RECORD_ON_RUN = false
@@ -162,21 +166,35 @@ object ClickerPreferences {
         val sizeDp: Int,
         val mode: String,
         val locked: Boolean,
-        val macroProfileId: String? = null,
+        val minIntervalMs: Long = 20L,
+        val maxIntervalMs: Long = 45L,
+        val minHoldMs: Long = 15L,
+        val maxHoldMs: Long = 25L,
+        val targetX: Float = 0.35f,
+        val targetY: Float = 0.55f,
         val posX: Int = -1,
         val posY: Int = -1
     ) {
         fun normalized(index: Int): TriggerSlot {
             val safeId = id.trim().ifEmpty { "trig-${index + 1}" }
-            val fallbackName = if (index == 0) "MACRO" else "NUT ${index + 1}"
+            val fallbackName = DEFAULT_TRIGGER_NAMES.getOrElse(index) { "T${index + 1}" }
             val safeName = name.trim().ifEmpty { fallbackName }.take(12)
             val safeSize = sizeDp.coerceIn(MIN_TRIGGER_SIZE_DP, MAX_TRIGGER_SIZE_DP)
             val safeMode = when (mode) {
                 TRIGGER_MODE_TAP, TRIGGER_MODE_TOGGLE -> mode
                 else -> TRIGGER_MODE_HOLD
             }
-            val safeProfileId = macroProfileId?.trim()?.takeIf { it.isNotEmpty() }
-            return TriggerSlot(safeId, safeName, enabled, safeSize, safeMode, locked, safeProfileId, posX, posY)
+            val safeMinInt = minIntervalMs.coerceIn(MIN_INTERVAL_MS, 60000L)
+            val safeMaxInt = maxIntervalMs.coerceIn(safeMinInt, 60000L)
+            val safeMinHold = minHoldMs.coerceIn(MIN_HOLD_MS, 2000L)
+            val safeMaxHold = maxHoldMs.coerceIn(safeMinHold, 2000L)
+            val safeTx = targetX.coerceIn(0.05f, 0.95f)
+            val safeTy = targetY.coerceIn(0.05f, 0.95f)
+            return TriggerSlot(
+                safeId, safeName, enabled, safeSize, safeMode, locked,
+                safeMinInt, safeMaxInt, safeMinHold, safeMaxHold,
+                safeTx, safeTy, posX, posY
+            )
         }
     }
 
@@ -220,9 +238,12 @@ object ClickerPreferences {
         val floatingBarCollapsed: Boolean,
         val floatingTriggers: List<TriggerSlot>,
         val recordOnRunEnabled: Boolean,
-        val touchEngine: String = ENGINE_ACCESSIBILITY
+        val touchEngine: String = ENGINE_ACCESSIBILITY,
+        val triggerTargetsHidden: Boolean = false
     ) {
         fun isMacroMode(): Boolean = appMode == APP_MODE_MACRO
+        fun isTriggerMapMode(): Boolean = appMode == APP_MODE_TRIGGER_MAP
+        fun isStandardMode(): Boolean = appMode == APP_MODE_STANDARD
         fun effectiveRadiusPx(): Float =
             if (antiDetectionEnabled) max(radiusPx, antiDetectRadiusPx) else radiusPx
     }
@@ -264,7 +285,12 @@ object ClickerPreferences {
                 put("sizePx", s.sizeDp)
                 put("mode", s.mode)
                 put("locked", s.locked)
-                if (s.macroProfileId != null) put("macroProfileId", s.macroProfileId)
+                put("minIntervalMs", s.minIntervalMs)
+                put("maxIntervalMs", s.maxIntervalMs)
+                put("minHoldMs", s.minHoldMs)
+                put("maxHoldMs", s.maxHoldMs)
+                put("targetX", s.targetX.toDouble())
+                put("targetY", s.targetY.toDouble())
                 put("posX", s.posX)
                 put("posY", s.posY)
             })
@@ -279,15 +305,24 @@ object ClickerPreferences {
             for (i in 0 until minOf(arr.length(), MAX_TRIGGERS)) {
                 val o = arr.optJSONObject(i) ?: continue
                 val id = o.optString("id", "trig-${i + 1}")
-                val name = o.optString("name", if (i == 0) "MACRO" else "NUT ${i + 1}")
+                val fallbackName = DEFAULT_TRIGGER_NAMES.getOrElse(i) { "T${i + 1}" }
+                val name = o.optString("name", fallbackName)
                 val enabled = o.optBoolean("enabled", true)
                 val sizeDp = o.optInt("sizePx", o.optInt("sizeDp", DEFAULT_TRIGGER_SIZE))
                 val mode = o.optString("mode", TRIGGER_MODE_HOLD)
                 val locked = o.optBoolean("locked", false)
-                val macroId = if (o.isNull("macroProfileId")) null else o.optString("macroProfileId", "").ifBlank { null }
+                val minInt = o.optLong("minIntervalMs", 20L)
+                val maxInt = o.optLong("maxIntervalMs", max(minInt, 45L))
+                val minHold = o.optLong("minHoldMs", 15L)
+                val maxHold = o.optLong("maxHoldMs", max(minHold, 25L))
+                val tx = o.optDouble("targetX", (0.35 + (i % 4) * 0.08).coerceIn(0.1, 0.9)).toFloat()
+                val ty = o.optDouble("targetY", (0.45 + (i / 4) * 0.14).coerceIn(0.15, 0.85)).toFloat()
                 val posX = o.optInt("posX", -1)
                 val posY = o.optInt("posY", -1)
-                list.add(TriggerSlot(id, name, enabled, sizeDp, mode, locked, macroId, posX, posY).normalized(i))
+                list.add(
+                    TriggerSlot(id, name, enabled, sizeDp, mode, locked, minInt, maxInt, minHold, maxHold, tx, ty, posX, posY)
+                        .normalized(i)
+                )
             }
             list
         }.getOrElse { emptyList() }
@@ -295,7 +330,7 @@ object ClickerPreferences {
     }
 
     private fun ensureAtLeastOneEnabled(list: List<TriggerSlot>, barVisible: Boolean): List<TriggerSlot> {
-        if (list.isEmpty()) return listOf(TriggerSlot("trig-1", "MACRO", true, DEFAULT_TRIGGER_SIZE, TRIGGER_MODE_HOLD, false))
+        if (list.isEmpty()) return listOf(TriggerSlot("trig-1", "A", true, 60, TRIGGER_MODE_HOLD, false))
         if (!barVisible && list.none { it.enabled }) {
             return list.mapIndexed { idx, slot -> if (idx == 0) slot.copy(enabled = true) else slot }
         }
@@ -322,7 +357,12 @@ object ClickerPreferences {
 
     fun load(context: Context): Config {
         val p = prefs(context)
-        val appMode = if (safeStr(p, KEY_APP_MODE, DEFAULT_APP_MODE) == APP_MODE_MACRO) APP_MODE_MACRO else APP_MODE_STANDARD
+        val rawAppMode = safeStr(p, KEY_APP_MODE, DEFAULT_APP_MODE)
+        val appMode = when (rawAppMode) {
+            APP_MODE_MACRO -> APP_MODE_MACRO
+            APP_MODE_TRIGGER_MAP -> APP_MODE_TRIGGER_MAP
+            else -> APP_MODE_STANDARD
+        }
         val macroSteps = parseMacroSteps(safeStr(p, KEY_MACRO_STEPS, DEFAULT_MACRO_STEPS_RAW))
         val minInt = safeLong(p, KEY_MIN_INTERVAL, DEFAULT_MIN_INTERVAL).coerceAtLeast(MIN_INTERVAL_MS)
         val maxInt = safeLong(p, KEY_MAX_INTERVAL, DEFAULT_MAX_INTERVAL).coerceAtLeast(minInt)
@@ -351,8 +391,9 @@ object ClickerPreferences {
         val recordOnRun = safeBool(p, KEY_RECORD_ON_RUN, DEFAULT_RECORD_ON_RUN)
         val rawEngine = safeStr(p, KEY_TOUCH_ENGINE, DEFAULT_TOUCH_ENGINE)
         val touchEngine = if (rawEngine == ENGINE_SHIZUKU) ENGINE_SHIZUKU else ENGINE_ACCESSIBILITY
+        val targetsHidden = safeBool(p, KEY_TRIGGER_TARGETS_HIDDEN, DEFAULT_TRIGGER_TARGETS_HIDDEN)
 
-        val fallbackSlot = TriggerSlot("trig-1", "MACRO", triggerEnabled, triggerSize, triggerMode, triggerLocked)
+        val fallbackSlot = TriggerSlot("trig-1", "A", triggerEnabled, triggerSize, triggerMode, triggerLocked)
         val rawTriggersJson = safeStr(p, KEY_TRIGGERS_JSON, DEFAULT_TRIGGERS_JSON)
         val triggers = ensureAtLeastOneEnabled(parseTriggersJson(rawTriggersJson, fallbackSlot), barVisible)
         val first = triggers.first()
@@ -363,7 +404,7 @@ object ClickerPreferences {
             stopMode, startDelay, duration, cycles,
             antiDetect, antiIntJitter, antiRad, antiHoldJitter,
             first.enabled, first.sizeDp, first.mode, first.locked,
-            barVisible, barCollapsed, triggers, recordOnRun, touchEngine
+            barVisible, barCollapsed, triggers, recordOnRun, touchEngine, targetsHidden
         )
     }
 
@@ -392,10 +433,15 @@ object ClickerPreferences {
         barVisible: Boolean = true,
         barCollapsed: Boolean = false,
         rawTriggers: List<TriggerSlot>? = null,
-        recordOnRun: Boolean? = null
+        recordOnRun: Boolean? = null,
+        triggerTargetsHidden: Boolean? = null
     ): Config {
         val prev = load(context)
-        val appMode = if (rawAppMode == APP_MODE_MACRO) APP_MODE_MACRO else APP_MODE_STANDARD
+        val appMode = when (rawAppMode) {
+            APP_MODE_MACRO -> APP_MODE_MACRO
+            APP_MODE_TRIGGER_MAP -> APP_MODE_TRIGGER_MAP
+            else -> APP_MODE_STANDARD
+        }
         val cleanSteps = (if (rawMacroSteps.isEmpty()) defaultMacroSteps() else rawMacroSteps)
             .take(MAX_STEPS)
             .map { it.normalized() }
@@ -429,6 +475,7 @@ object ClickerPreferences {
         val first = cleanTriggers.first()
         val finalRecordOnRun = recordOnRun ?: prev.recordOnRunEnabled
         val finalEngine = prev.touchEngine
+        val finalTargetsHidden = triggerTargetsHidden ?: prev.triggerTargetsHidden
 
         prefs(context).edit()
             .putString(KEY_APP_MODE, appMode)
@@ -456,6 +503,7 @@ object ClickerPreferences {
             .putBoolean(KEY_BAR_COLLAPSED, barCollapsed)
             .putBoolean(KEY_RECORD_ON_RUN, finalRecordOnRun)
             .putString(KEY_TOUCH_ENGINE, finalEngine)
+            .putBoolean(KEY_TRIGGER_TARGETS_HIDDEN, finalTargetsHidden)
             .apply()
 
         return Config(
@@ -464,13 +512,18 @@ object ClickerPreferences {
             stopMode, startDelay, duration, cycles,
             antiDetect, antiIntJitter, antiRad, antiHoldJitter,
             first.enabled, first.sizeDp, first.mode, first.locked,
-            barVisible, barCollapsed, cleanTriggers, finalRecordOnRun, finalEngine
+            barVisible, barCollapsed, cleanTriggers, finalRecordOnRun, finalEngine, finalTargetsHidden
         )
     }
 
     fun saveTouchEngineOnly(context: Context, engine: String): Config {
         val safeEngine = if (engine == ENGINE_SHIZUKU) ENGINE_SHIZUKU else ENGINE_ACCESSIBILITY
         prefs(context).edit().putString(KEY_TOUCH_ENGINE, safeEngine).apply()
+        return load(context)
+    }
+
+    fun saveTriggerTargetsHiddenOnly(context: Context, hidden: Boolean): Config {
+        prefs(context).edit().putBoolean(KEY_TRIGGER_TARGETS_HIDDEN, hidden).apply()
         return load(context)
     }
 
@@ -486,7 +539,8 @@ object ClickerPreferences {
             c.antiDetectRadiusPx, c.antiDetectHoldJitterMs,
             c.floatingTriggerEnabled, c.floatingTriggerSizeDp,
             c.floatingTriggerMode, c.floatingTriggerLocked,
-            nextBarVisible, c.floatingBarCollapsed, triggers, c.recordOnRunEnabled
+            nextBarVisible, c.floatingBarCollapsed, triggers, c.recordOnRunEnabled,
+            triggerTargetsHidden = c.triggerTargetsHidden
         )
     }
 
@@ -502,6 +556,14 @@ object ClickerPreferences {
         val c = load(context)
         val next = c.floatingTriggers.map { s ->
             if (s.id == slotId) s.copy(posX = x, posY = y) else s
+        }
+        prefs(context).edit().putString(KEY_TRIGGERS_JSON, triggersToJson(next)).apply()
+    }
+
+    fun saveTriggerTargetPosition(context: Context, slotId: String, nx: Float, ny: Float) {
+        val c = load(context)
+        val next = c.floatingTriggers.map { s ->
+            if (s.id == slotId) s.copy(targetX = nx.coerceIn(0.05f, 0.95f), targetY = ny.coerceIn(0.05f, 0.95f)) else s
         }
         prefs(context).edit().putString(KEY_TRIGGERS_JSON, triggersToJson(next)).apply()
     }
@@ -904,6 +966,11 @@ class FloatingOverlayManager(
     private val onTriggerDown: (ClickerPreferences.TriggerSlot) -> Unit,
     private val onTriggerUp: (ClickerPreferences.TriggerSlot) -> Unit,
     private val onTriggerPositionSaved: (String, Int, Int) -> Unit,
+    private val onTriggerTargetSaved: (String, Float, Float) -> Unit,
+    private val onAddTriggerRequested: () -> Unit,
+    private val onRemoveTriggerRequested: () -> Unit,
+    private val onToggleTriggerTargetsHidden: () -> Unit,
+    private val onToggleLockAllTriggers: () -> Unit,
     private val onTriggerSettingsRequested: () -> Unit,
     private val onToggleRecordOnRun: () -> Unit,
     private val onHideBarRequested: () -> Unit,
@@ -920,12 +987,20 @@ class FloatingOverlayManager(
     private var btnCollapse: TextView? = null
     private var popupView: View? = null
     private val triggerEntries = linkedMapOf<String, TriggerEntry>()
+    private val crosshairEntries = linkedMapOf<String, CrosshairEntry>()
     private var btnPlayPause: TextView? = null
     private var btnAdd: TextView? = null
     private var btnRemove: TextView? = null
     private var btnOrder: TextView? = null
     private var btnRec: TextView? = null
     private var btnTriggerCfg: TextView? = null
+    private var btnAddTrig: TextView? = null
+    private var btnRemoveTrig: TextView? = null
+    private var btnHideTargets: TextView? = null
+    private var btnLockAll: TextView? = null
+    private var btnHideBar: TextView? = null
+    private var btnGear: TextView? = null
+    private var btnClose: TextView? = null
     private var tvTapCount: TextView? = null
     private val targets = mutableListOf<TargetEntry>()
 
@@ -935,7 +1010,9 @@ class FloatingOverlayManager(
     private var targetsPassThrough = false
     private var radiusPx = 45f
     private var randomOrder = false
+    private var appMode: String = ClickerPreferences.APP_MODE_STANDARD
     private var macroMode = false
+    private var triggerTargetsHidden = false
     private var triggerSlots: List<ClickerPreferences.TriggerSlot> = emptyList()
     private var activeTriggerId: String? = null
     private var barVisible = true
@@ -965,28 +1042,39 @@ class FloatingOverlayManager(
         val params: WindowManager.LayoutParams
     )
 
+    private data class CrosshairEntry(
+        var slot: ClickerPreferences.TriggerSlot,
+        val label: String,
+        val view: TargetCrosshairView,
+        val params: WindowManager.LayoutParams
+    )
+
     fun isOverlayVisible(): Boolean = visible
 
     fun show(
         radius: Float,
         order: Boolean,
-        isMacro: Boolean,
+        mode: String,
         desiredCount: Int,
         triggers: List<ClickerPreferences.TriggerSlot>,
         bVisible: Boolean = true,
         bCollapsed: Boolean = false,
-        recOnRun: Boolean = false
+        recOnRun: Boolean = false,
+        targetsHidden: Boolean = false
     ) {
         radiusPx = radius
         randomOrder = order
-        macroMode = isMacro
+        appMode = mode
+        macroMode = mode == ClickerPreferences.APP_MODE_MACRO
+        triggerTargetsHidden = targetsHidden
         barVisible = bVisible
         barCollapsed = bCollapsed
         recordOnRun = recOnRun
         triggerSlots = triggers.take(ClickerPreferences.MAX_TRIGGERS)
         if (visible) {
             refreshRadius(radius)
-            syncModeAndTargets(isMacro, desiredCount)
+            syncModeAndTargets(mode, desiredCount)
+            syncTriggerTargetsHidden(targetsHidden)
             syncTriggers(triggerSlots)
             syncRecordOnRun(recOnRun)
             syncBarVisibility(bVisible)
@@ -994,11 +1082,15 @@ class FloatingOverlayManager(
             return
         }
         createControlBar()
-        val countToSpawn = if (isMacro) desiredCount.coerceIn(1, MAX_POINTS) else max(1, targets.size)
+        val countToSpawn = when (mode) {
+            ClickerPreferences.APP_MODE_MACRO -> desiredCount.coerceIn(1, MAX_POINTS)
+            else -> 1
+        }
         while (targets.size < countToSpawn) addPointInternal(notifyService = false)
         while (targets.size > countToSpawn) removePointInternal(notifyService = false)
         visible = true
         updateOrderIcon(order)
+        syncBarMode()
         syncTriggers(triggerSlots)
         syncRecordOnRun(recOnRun)
         syncBarCollapsed(bCollapsed)
@@ -1009,6 +1101,7 @@ class FloatingOverlayManager(
     fun hide() {
         dismissStepPopup()
         removeAllTriggerViews()
+        removeAllCrosshairViews()
         if (!visible) return
         running = false
         countingDown = false
@@ -1020,6 +1113,13 @@ class FloatingOverlayManager(
         barBody = null
         btnCollapse = null
         btnRec = null
+        btnAddTrig = null
+        btnRemoveTrig = null
+        btnHideTargets = null
+        btnLockAll = null
+        btnHideBar = null
+        btnGear = null
+        btnClose = null
         targets.forEach { runCatching { wm.removeView(it.view) } }
         targets.clear()
         visible = false
@@ -1028,15 +1128,17 @@ class FloatingOverlayManager(
     fun syncBarVisibility(showBar: Boolean) {
         barVisible = showBar
         if (!visible) return
+        val isTriggerMap = appMode == ClickerPreferences.APP_MODE_TRIGGER_MAP
         if (!showBar) {
             refreshCachedCenters()
             barView?.visibility = View.GONE
             targets.forEach { it.view.visibility = View.GONE }
         } else {
             barView?.visibility = View.VISIBLE
-            targets.forEach { it.view.visibility = View.VISIBLE }
+            targets.forEach { it.view.visibility = if (isTriggerMap) View.GONE else View.VISIBLE }
             refreshCachedCenters()
         }
+        syncCrosshairVisibility()
     }
 
     fun syncBarCollapsed(collapsed: Boolean) {
@@ -1049,16 +1151,82 @@ class FloatingOverlayManager(
         }
     }
 
-    fun syncModeAndTargets(isMacro: Boolean, desiredCount: Int) {
-        macroMode = isMacro
+    fun syncTriggerTargetsHidden(hidden: Boolean) {
+        triggerTargetsHidden = hidden
+        updateTriggerMapActionIcons()
         if (!visible) return
-        if (isMacro && !running && !countingDown) {
-            val safe = desiredCount.coerceIn(1, MAX_POINTS)
+        syncCrosshairVisibility()
+    }
+
+    private fun syncCrosshairVisibility() {
+        val showCrosshairs = visible && appMode == ClickerPreferences.APP_MODE_TRIGGER_MAP && !triggerTargetsHidden
+        crosshairEntries.values.forEach { entry ->
+            entry.view.visibility = if (showCrosshairs) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun syncBarMode() {
+        val isStd = appMode == ClickerPreferences.APP_MODE_STANDARD
+        val isMacro = appMode == ClickerPreferences.APP_MODE_MACRO
+        val isTrig = appMode == ClickerPreferences.APP_MODE_TRIGGER_MAP
+
+        btnCollapse?.visibility = if (isTrig) View.GONE else View.VISIBLE
+        btnPlayPause?.visibility = if (isStd || isMacro) View.VISIBLE else View.GONE
+        btnAdd?.visibility = if (isMacro) View.VISIBLE else View.GONE
+        btnRemove?.visibility = if (isMacro) View.VISIBLE else View.GONE
+        btnOrder?.visibility = View.GONE
+        btnRec?.visibility = View.GONE
+        btnTriggerCfg?.visibility = View.GONE
+        btnHideBar?.visibility = View.GONE
+        btnGear?.visibility = View.GONE
+        tvTapCount?.visibility = if (isStd || isMacro) View.VISIBLE else View.GONE
+
+        btnAddTrig?.visibility = if (isTrig) View.VISIBLE else View.GONE
+        btnRemoveTrig?.visibility = if (isTrig) View.VISIBLE else View.GONE
+        btnHideTargets?.visibility = if (isTrig) View.VISIBLE else View.GONE
+        btnLockAll?.visibility = if (isTrig) View.VISIBLE else View.GONE
+        btnClose?.visibility = View.VISIBLE
+        btnClose?.background = roundedBg(if (isTrig) "#334155" else "#4C0519", 9)
+        btnClose?.setTextColor(Color.parseColor(if (isTrig) "#E2E8F0" else "#FDA4AF"))
+        updateTriggerMapActionIcons()
+    }
+
+    private fun updateTriggerMapActionIcons() {
+        val allLocked = triggerSlots.isNotEmpty() && triggerSlots.all { it.locked }
+        btnHideTargets?.let { b ->
+            b.text = if (triggerTargetsHidden) "⊘" else "◎"
+            b.background = roundedBg(if (triggerTargetsHidden) "#475569" else "#0284C7", 9)
+            b.setTextColor(Color.WHITE)
+        }
+        btnLockAll?.let { b ->
+            b.text = if (allLocked) "🔒" else "🔓"
+            b.background = roundedBg(if (allLocked) "#059669" else "#D97706", 9)
+            b.setTextColor(Color.WHITE)
+        }
+        btnAddTrig?.alpha = if (triggerSlots.size >= ClickerPreferences.MAX_TRIGGERS) 0.4f else 1f
+        btnRemoveTrig?.alpha = if (triggerSlots.size <= 1) 0.4f else 1f
+    }
+
+    fun syncModeAndTargets(mode: String, desiredCount: Int) {
+        appMode = mode
+        macroMode = mode == ClickerPreferences.APP_MODE_MACRO
+        if (!visible) return
+        val isTrig = mode == ClickerPreferences.APP_MODE_TRIGGER_MAP
+        if (!running && !countingDown) {
+            val safe = when (mode) {
+                ClickerPreferences.APP_MODE_MACRO -> desiredCount.coerceIn(1, MAX_POINTS)
+                else -> 1
+            }
             while (targets.size < safe) addPointInternal(notifyService = false)
             while (targets.size > safe) removePointInternal(notifyService = false)
         }
+        targets.forEach { entry ->
+            entry.view.visibility = if (isTrig || !barVisible) View.GONE else View.VISIBLE
+            entry.view.update(entry.id, radiusPx, running, macroMode)
+        }
         updateOrderIcon(randomOrder)
-        targets.forEach { it.view.update(it.id, radiusPx, running, macroMode) }
+        syncBarMode()
+        syncTriggers(triggerSlots)
         refreshCachedCenters()
     }
 
@@ -1121,13 +1289,27 @@ class FloatingOverlayManager(
             val isAct = running && activeTriggerId == entry.slot.id
             entry.view.updateState(entry.slot.name, entry.slot.locked, isAct)
         }
+        crosshairEntries.values.forEach { entry ->
+            if (entry.view.visibility == View.VISIBLE) {
+                val isAct = running && activeTriggerId == entry.slot.id
+                entry.view.update(entry.label, isAct)
+            }
+        }
     }
 
     fun syncTriggers(slots: List<ClickerPreferences.TriggerSlot>) {
         triggerSlots = slots.take(ClickerPreferences.MAX_TRIGGERS)
+        updateTriggerMapActionIcons()
         val anyEnabled = triggerSlots.any { it.enabled }
         btnTriggerCfg?.background = roundedBg(if (anyEnabled) "#0284C7" else "#1E293B", 9)
         if (!visible) return
+
+        val isTrigMode = appMode == ClickerPreferences.APP_MODE_TRIGGER_MAP
+        if (!isTrigMode) {
+            removeAllTriggerViews()
+            removeAllCrosshairViews()
+            return
+        }
 
         val enabledSlots = triggerSlots.filter { it.enabled }
         val enabledIds = enabledSlots.map { it.id }.toSet()
@@ -1136,6 +1318,13 @@ class FloatingOverlayManager(
         toRemove.forEach { id ->
             triggerEntries.remove(id)?.let { runCatching { wm.removeView(it.view) } }
         }
+        val crossToRemove = crosshairEntries.keys.filterNot { it in enabledIds }
+        crossToRemove.forEach { id ->
+            crosshairEntries.remove(id)?.let { runCatching { wm.removeView(it.view) } }
+        }
+
+        val dm = context.resources.displayMetrics
+        val crossSize = dp(42)
 
         enabledSlots.forEachIndexed { idx, slot ->
             val sizePx = dp(slot.sizeDp)
@@ -1163,6 +1352,23 @@ class FloatingOverlayManager(
                     runCatching { wm.updateViewLayout(existing.view, existing.params) }
                 }
             }
+
+            // Linked target crosshair (a..j)
+            val shortLabel = slot.name.trim().ifEmpty {
+                ClickerPreferences.DEFAULT_TRIGGER_NAMES.getOrElse(idx) { "t" }
+            }.take(2).lowercase()
+            val existCross = crosshairEntries[slot.id]
+            val desiredCx = (slot.targetX * dm.widthPixels).roundToInt()
+            val desiredCy = (slot.targetY * dm.heightPixels).roundToInt()
+            val crossX = (desiredCx - crossSize / 2).coerceIn(0, (dm.widthPixels - crossSize).coerceAtLeast(0))
+            val crossY = (desiredCy - crossSize / 2).coerceIn(0, (dm.heightPixels - crossSize).coerceAtLeast(0))
+            if (existCross == null) {
+                createCrosshairView(slot, shortLabel, crossX, crossY, crossSize)
+            } else {
+                existCross.slot = slot
+                existCross.view.update(shortLabel, isAct)
+                existCross.view.visibility = if (!triggerTargetsHidden) View.VISIBLE else View.GONE
+            }
         }
     }
 
@@ -1171,13 +1377,87 @@ class FloatingOverlayManager(
         triggerEntries.clear()
     }
 
+    private fun removeAllCrosshairViews() {
+        crosshairEntries.values.forEach { runCatching { wm.removeView(it.view) } }
+        crosshairEntries.clear()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createCrosshairView(
+        slot: ClickerPreferences.TriggerSlot,
+        shortLabel: String,
+        startX: Int,
+        startY: Int,
+        sizePx: Int
+    ) {
+        val view = TargetCrosshairView(context).apply {
+            update(shortLabel, running && activeTriggerId == slot.id)
+            visibility = if (appMode == ClickerPreferences.APP_MODE_TRIGGER_MAP && !triggerTargetsHidden) View.VISIBLE else View.GONE
+        }
+        val primaryType = overlayWindowType()
+        val params = WindowManager.LayoutParams(
+            sizePx, sizePx,
+            primaryType,
+            interactiveFlags(),
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = startX
+            y = startY
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+
+        val entry = CrosshairEntry(slot, shortLabel, view, params)
+        var ix = 0; var iy = 0; var tx = 0f; var ty = 0f
+        view.setOnTouchListener { v, ev ->
+            val dm = context.resources.displayMetrics
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    ix = params.x; iy = params.y; tx = ev.rawX; ty = ev.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = (ix + (ev.rawX - tx).roundToInt()).coerceIn(0, (dm.widthPixels - sizePx).coerceAtLeast(0))
+                    params.y = (iy + (ev.rawY - ty).roundToInt()).coerceIn(0, (dm.heightPixels - sizePx).coerceAtLeast(0))
+                    runCatching { wm.updateViewLayout(view, params) }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.performClick()
+                    val nx = ((params.x + sizePx / 2f) / dm.widthPixels.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                    val ny = ((params.y + sizePx / 2f) / dm.heightPixels.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                    entry.slot = entry.slot.copy(targetX = nx, targetY = ny)
+                    onTriggerTargetSaved(entry.slot.id, nx, ny)
+                    true
+                }
+                else -> false
+            }
+        }
+
+        val added = runCatching { wm.addView(view, params) }.isSuccess
+        if (!added) {
+            params.type = if (primaryType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) {
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            } else {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            }
+            if (runCatching { wm.addView(view, params) }.isSuccess) {
+                crosshairEntries[slot.id] = entry
+            }
+        } else {
+            crosshairEntries[slot.id] = entry
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun createTriggerView(slot: ClickerPreferences.TriggerSlot, orderIndex: Int) {
         val sizePx = dp(slot.sizeDp)
         val dm = context.resources.displayMetrics
         val defaultX = (dm.widthPixels - sizePx - dp(24)).coerceAtLeast(0)
-        val defaultY = (dp(96) + orderIndex * (sizePx + dp(16)))
-            .coerceIn(dp(40), (dm.heightPixels - sizePx - dp(24)).coerceAtLeast(dp(40)))
+        val defaultY = (dp(76) + (orderIndex % 5) * (sizePx + dp(12)))
+            .coerceIn(dp(36), (dm.heightPixels - sizePx - dp(24)).coerceAtLeast(dp(36)))
         val startX = if (slot.posX >= 0) slot.posX else defaultX
         val startY = if (slot.posY >= 0) slot.posY else defaultY
 
@@ -1208,7 +1488,7 @@ class FloatingOverlayManager(
                 MotionEvent.ACTION_DOWN -> {
                     ix = params.x; iy = params.y; tx = ev.rawX; ty = ev.rawY; moved = false
                     if (currentSlot.locked) {
-                        if (!running && !countingDown) prewarmForStart()
+                        // Zero-overhead immediate trigger fire — no prewarm layout churn
                         onTriggerDown(currentSlot)
                     }
                     true
@@ -1234,11 +1514,10 @@ class FloatingOverlayManager(
                         if (currentSlot.mode == ClickerPreferences.TRIGGER_MODE_HOLD) {
                             Toast.makeText(
                                 context,
-                                "Hay bat Khoa vi tri nut '${currentSlot.name}' (nut ◎) de dung che do Nhan giu",
+                                "Hay bam nut Khoa (🔓) tren thanh noi de dung Giu lap lien tuc",
                                 Toast.LENGTH_SHORT
                             ).show()
                         } else {
-                            if (!running && !countingDown) prewarmForStart()
                             onTriggerDown(currentSlot)
                             onTriggerUp(currentSlot)
                         }
@@ -1284,7 +1563,6 @@ class FloatingOverlayManager(
         var draftSlot = allSlots[0]
         var draftBarVisible = currentCfg.floatingBarVisible
         var draftRecOnRun = currentCfg.recordOnRunEnabled
-        val savedList = ClickerPreferences.loadLibrary(context)
 
         val scrim = FrameLayout(context).apply {
             setBackgroundColor(Color.parseColor("#8C000000"))
@@ -1305,7 +1583,7 @@ class FloatingOverlayManager(
         }
 
         card.addView(TextView(context).apply {
-            text = "Tuy chinh Nut noi (toi da 4) & REC"
+            text = "Nut noi Game Space (toi da 10)"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTypeface(typeface, Typeface.BOLD)
@@ -1336,6 +1614,47 @@ class FloatingOverlayManager(
             ).apply { topMargin = dp(4) }
         }
 
+        val edtMinIntTrig = EditText(context).apply {
+            hint = "Nghi Min"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(draftSlot.minIntervalMs.toString())
+            setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBg("#0F172A", 8, "#475569")
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
+        }
+        val edtMaxIntTrig = EditText(context).apply {
+            hint = "Nghi Max"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(draftSlot.maxIntervalMs.toString())
+            setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBg("#0F172A", 8, "#475569")
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(6) }
+        }
+        val edtMinHoldTrig = EditText(context).apply {
+            hint = "Giu Min"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(draftSlot.minHoldMs.toString())
+            setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBg("#0F172A", 8, "#475569")
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
+        }
+        val edtMaxHoldTrig = EditText(context).apply {
+            hint = "Giu Max"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(draftSlot.maxHoldMs.toString())
+            setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBg("#0F172A", 8, "#475569")
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(6) }
+        }
+
         val chkShow = CheckBox(context).apply {
             text = "Hien nut noi nay"
             isChecked = draftSlot.enabled
@@ -1362,27 +1681,21 @@ class FloatingOverlayManager(
             max = ClickerPreferences.MAX_TRIGGER_SIZE_DP - ClickerPreferences.MIN_TRIGGER_SIZE_DP
             progress = (draftSlot.sizeDp - ClickerPreferences.MIN_TRIGGER_SIZE_DP).coerceIn(0, max)
         }
-        val rbHold = RadioButton(context).apply { id = View.generateViewId(); text = "Nhan giu de chay"; setTextColor(Color.WHITE); textSize = 12f }
-        val rbTap = RadioButton(context).apply { id = View.generateViewId(); text = "Nhan 1 lan (1 luot Macro)"; setTextColor(Color.WHITE); textSize = 12f }
-        val rbToggle = RadioButton(context).apply { id = View.generateViewId(); text = "Nhan Bat / Tat lien tuc"; setTextColor(Color.WHITE); textSize = 12f }
+        val rbHold = RadioButton(context).apply { id = View.generateViewId(); text = "Giu lap lien tuc den khi nha tay"; setTextColor(Color.WHITE); textSize = 12f }
+        val rbTap = RadioButton(context).apply { id = View.generateViewId(); text = "Nhan 1 luot"; setTextColor(Color.WHITE); textSize = 12f }
+        val rbToggle = RadioButton(context).apply { id = View.generateViewId(); text = "Nhan Bat / Tat"; setTextColor(Color.WHITE); textSize = 12f }
         val rgMode = RadioGroup(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(rbHold); addView(rbTap); addView(rbToggle)
         }
 
-        val macroLabels = listOf("-- Dung cau hinh hien tai --") + savedList.map { it.name }
-        val spMacro = Spinner(context).apply {
-            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, macroLabels)
-            background = roundedBg("#FFFFFF", 8, "#475569")
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(38)
-            ).apply { topMargin = dp(4) }
-        }
-
         fun bindSlotToPopup(slot: ClickerPreferences.TriggerSlot) {
             draftSlot = slot
             edtName.setText(slot.name)
+            edtMinIntTrig.setText(slot.minIntervalMs.toString())
+            edtMaxIntTrig.setText(slot.maxIntervalMs.toString())
+            edtMinHoldTrig.setText(slot.minHoldMs.toString())
+            edtMaxHoldTrig.setText(slot.maxHoldMs.toString())
             chkShow.isChecked = slot.enabled
             chkLock.isChecked = slot.locked
             tvSize.text = "Kich thuoc: ${slot.sizeDp} dp"
@@ -1392,10 +1705,6 @@ class FloatingOverlayManager(
                 ClickerPreferences.TRIGGER_MODE_TOGGLE -> rgMode.check(rbToggle.id)
                 else -> rgMode.check(rbHold.id)
             }
-            val foundIdx = if (slot.macroProfileId != null) {
-                savedList.indexOfFirst { it.id == slot.macroProfileId }.let { if (it >= 0) it + 1 else 0 }
-            } else 0
-            spMacro.setSelection(foundIdx)
             slotButtons.forEachIndexed { idx, tv ->
                 val active = idx == selectedSlotIdx
                 tv.background = roundedBg(if (active) "#0284C7" else "#0F172A", 8, if (active) "#38BDF8" else "#334155")
@@ -1405,14 +1714,14 @@ class FloatingOverlayManager(
 
         allSlots.forEachIndexed { idx, s ->
             val tabBtn = TextView(context).apply {
-                text = s.name.take(8)
+                text = s.name.take(4)
                 maxLines = 1
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTypeface(typeface, Typeface.BOLD)
-                setPadding(dp(8), dp(6), dp(8), dp(6))
-                layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f).apply {
-                    if (idx > 0) leftMargin = dp(4)
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                layoutParams = LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                    if (idx > 0) leftMargin = dp(3)
                 }
                 setOnClickListener {
                     selectedSlotIdx = idx
@@ -1436,7 +1745,7 @@ class FloatingOverlayManager(
         card.addView(edtName)
 
         card.addView(TextView(context).apply {
-            text = "Gan ban Macro rieng cho nut nay:"
+            text = "Thoi gian nghi Min / Max (ms):"
             setTextColor(Color.parseColor("#CBD5E1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             layoutParams = LinearLayout.LayoutParams(
@@ -1444,7 +1753,25 @@ class FloatingOverlayManager(
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         })
-        card.addView(spMacro)
+        card.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
+            addView(edtMinIntTrig); addView(edtMaxIntTrig)
+        })
+        card.addView(TextView(context).apply {
+            text = "Thoi gian giu cham Min / Max (ms):"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        })
+        card.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
+            addView(edtMinHoldTrig); addView(edtMaxHoldTrig)
+        })
 
         card.addView(chkShow)
         card.addView(chkLock)
@@ -1514,16 +1841,20 @@ class FloatingOverlayManager(
                     rbToggle.id -> ClickerPreferences.TRIGGER_MODE_TOGGLE
                     else -> ClickerPreferences.TRIGGER_MODE_HOLD
                 }
-                val chosenMacroId = if (spMacro.selectedItemPosition > 0) {
-                    savedList.getOrNull(spMacro.selectedItemPosition - 1)?.id
-                } else null
+                val minI = edtMinIntTrig.text.toString().toLongOrNull() ?: draftSlot.minIntervalMs
+                val maxI = edtMaxIntTrig.text.toString().toLongOrNull() ?: minI
+                val minH = edtMinHoldTrig.text.toString().toLongOrNull() ?: draftSlot.minHoldMs
+                val maxH = edtMaxHoldTrig.text.toString().toLongOrNull() ?: minH
                 val updated = draftSlot.copy(
                     name = edtName.text.toString().trim().ifEmpty { draftSlot.name }.take(12),
                     enabled = chkShow.isChecked,
                     locked = chkLock.isChecked,
                     mode = chosenMode,
-                    macroProfileId = chosenMacroId
-                )
+                    minIntervalMs = minI,
+                    maxIntervalMs = maxI,
+                    minHoldMs = minH,
+                    maxHoldMs = maxH
+                ).normalized(selectedSlotIdx)
                 dismissStepPopup()
                 onSave(updated, draftBarVisible, draftRecOnRun)
             }
@@ -1820,6 +2151,13 @@ class FloatingOverlayManager(
             entry.params.y = entry.params.y.coerceIn(0, (maxH - entry.params.height).coerceAtLeast(0))
             runCatching { wm.updateViewLayout(entry.view, entry.params) }
         }
+        crosshairEntries.values.forEach { entry ->
+            val desiredCx = (entry.slot.targetX * maxW).roundToInt()
+            val desiredCy = (entry.slot.targetY * maxH).roundToInt()
+            entry.params.x = (desiredCx - entry.params.width / 2).coerceIn(0, (maxW - entry.params.width).coerceAtLeast(0))
+            entry.params.y = (desiredCy - entry.params.height / 2).coerceIn(0, (maxH - entry.params.height).coerceAtLeast(0))
+            runCatching { wm.updateViewLayout(entry.view, entry.params) }
+        }
         refreshCachedCenters()
     }
 
@@ -1962,7 +2300,27 @@ class FloatingOverlayManager(
         val hideBar = makeBtn("⊘", "#1E293B", "#E2E8F0").apply {
             setOnClickListener { onHideBarRequested() }
         }
-        body.addView(hideBar)
+        btnHideBar = hideBar; body.addView(hideBar)
+
+        val addTrig = makeBtn("+", "#0284C7", "#FFFFFF").apply {
+            setOnClickListener { onAddTriggerRequested() }
+        }
+        btnAddTrig = addTrig; body.addView(addTrig)
+
+        val remTrig = makeBtn("-", "#1E293B", "#F8FAFC").apply {
+            setOnClickListener { onRemoveTriggerRequested() }
+        }
+        btnRemoveTrig = remTrig; body.addView(remTrig)
+
+        val hideTgt = makeBtn(if (triggerTargetsHidden) "⊘" else "◎", if (triggerTargetsHidden) "#475569" else "#0284C7", "#FFFFFF").apply {
+            setOnClickListener { onToggleTriggerTargetsHidden() }
+        }
+        btnHideTargets = hideTgt; body.addView(hideTgt)
+
+        val lockAll = makeBtn("🔓", "#D97706", "#FFFFFF").apply {
+            setOnClickListener { onToggleLockAllTriggers() }
+        }
+        btnLockAll = lockAll; body.addView(lockAll)
 
         val gear = makeBtn("⚙", "#1E293B", "#CBD5E1").apply {
             setOnClickListener {
@@ -1975,12 +2333,12 @@ class FloatingOverlayManager(
                 }
             }
         }
-        body.addView(gear)
+        btnGear = gear; body.addView(gear)
 
         val close = makeBtn("✕", "#4C0519", "#FDA4AF", bottomMarginDp = 3).apply {
             setOnClickListener { onCloseRequested() }
         }
-        body.addView(close)
+        btnClose = close; body.addView(close)
 
         val counter = TextView(context).apply {
             text = "0"
@@ -1995,6 +2353,7 @@ class FloatingOverlayManager(
 
         bar.addView(body)
         barView = bar
+        syncBarMode()
         val added = runCatching { wm.addView(bar, params) }.isSuccess
         if (!added) {
             params.type = if (primaryType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) {
@@ -2232,6 +2591,47 @@ class FloatingOverlayManager(
             canvas.drawText(labelText, cx, textY, labelPaint)
         }
     }
+
+    private class TargetCrosshairView(context: Context) : View(context) {
+        private var labelText = "a"
+        private var active = false
+        private val density = context.resources.displayMetrics.density
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 2f * density
+        }
+        private val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textAlign = Paint.Align.CENTER; isFakeBoldText = true; textSize = 12f * density
+        }
+        private val bgIdle = Color.parseColor("#CC0F172A")
+        private val bgAct = Color.parseColor("#D9059669")
+        private val ringIdle = Color.parseColor("#38BDF8")
+        private val ringAct = Color.parseColor("#6EE7B7")
+
+        fun update(lbl: String, isActive: Boolean) {
+            labelText = lbl
+            active = isActive
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = (minOf(width, height) / 2f) - 2.5f * density
+            if (r <= 4f) return
+            bgPaint.color = if (active) bgAct else bgIdle
+            canvas.drawCircle(cx, cy, r, bgPaint)
+            strokePaint.color = if (active) ringAct else ringIdle
+            canvas.drawCircle(cx, cy, r, strokePaint)
+            val arm = r * 0.45f
+            canvas.drawLine(cx - r, cy, cx - arm, cy, strokePaint)
+            canvas.drawLine(cx + arm, cy, cx + r, cy, strokePaint)
+            canvas.drawLine(cx, cy - r, cx, cy - arm, strokePaint)
+            canvas.drawLine(cx, cy + arm, cx, cy + r, strokePaint)
+            canvas.drawText(labelText, cx, cy - (txtPaint.descent() + txtPaint.ascent()) / 2f, txtPaint)
+        }
+    }
 }
 
 class RandomAutoClickService : AccessibilityService() {
@@ -2260,7 +2660,7 @@ class RandomAutoClickService : AccessibilityService() {
     @Volatile private var countdownTargetUptimeMs = 0L
     @Volatile private var runOrigin = ORIGIN_BAR
     @Volatile private var activeTriggerId: String? = null
-    @Volatile private var activeProfileOverride: ClickerPreferences.SavedMacroProfile? = null
+    @Volatile private var activeTriggerSlot: ClickerPreferences.TriggerSlot? = null
     private val sessionId = AtomicLong(0L)
     private val gestureSeq = AtomicLong(0L)
 
@@ -2342,6 +2742,63 @@ class RandomAutoClickService : AccessibilityService() {
                 ClickerPreferences.saveTriggerPosition(this, slotId, x, y)
                 cfg = ClickerPreferences.load(this)
             },
+            onTriggerTargetSaved = { slotId, nx, ny ->
+                ClickerPreferences.saveTriggerTargetPosition(this, slotId, nx, ny)
+                cfg = ClickerPreferences.load(this)
+            },
+            onAddTriggerRequested = {
+                if (cfg.floatingTriggers.size >= ClickerPreferences.MAX_TRIGGERS) {
+                    Toast.makeText(this, "Toi da ${ClickerPreferences.MAX_TRIGGERS} nut noi", Toast.LENGTH_SHORT).show()
+                    return@FloatingOverlayManager
+                }
+                val idx = cfg.floatingTriggers.size
+                val defName = ClickerPreferences.DEFAULT_TRIGGER_NAMES.getOrElse(idx) { "T${idx + 1}" }
+                val newSlot = ClickerPreferences.TriggerSlot(
+                    id = "trig-${System.currentTimeMillis()}-${idx + 1}",
+                    name = defName,
+                    enabled = true,
+                    sizeDp = 60,
+                    mode = ClickerPreferences.TRIGGER_MODE_HOLD,
+                    locked = false,
+                    minIntervalMs = 20L,
+                    maxIntervalMs = 45L,
+                    minHoldMs = 15L,
+                    maxHoldMs = 25L,
+                    targetX = (0.35f + (idx % 4) * 0.08f).coerceIn(0.1f, 0.9f),
+                    targetY = (0.45f + (idx / 4) * 0.14f).coerceIn(0.15f, 0.85f)
+                ).normalized(idx)
+                cfg = ClickerPreferences.saveTriggersOnly(this, cfg.floatingTriggers + newSlot)
+                overlay?.syncTriggers(cfg.floatingTriggers)
+            },
+            onRemoveTriggerRequested = {
+                if (cfg.floatingTriggers.size <= 1) return@FloatingOverlayManager
+                val last = cfg.floatingTriggers.last()
+                if (activeTriggerId == last.id) stopClicking()
+                val nextList = cfg.floatingTriggers.dropLast(1)
+                cfg = ClickerPreferences.saveTriggersOnly(this, nextList)
+                overlay?.syncTriggers(cfg.floatingTriggers)
+            },
+            onToggleTriggerTargetsHidden = {
+                val nextHidden = !cfg.triggerTargetsHidden
+                cfg = ClickerPreferences.saveTriggerTargetsHiddenOnly(this, nextHidden)
+                overlay?.syncTriggerTargetsHidden(nextHidden)
+                Toast.makeText(
+                    this,
+                    if (nextHidden) "Da an tam ngam (a, b, c...) cho gon man" else "Da hien lai tam ngam de chinh vi tri",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onToggleLockAllTriggers = {
+                val shouldLock = cfg.floatingTriggers.any { !it.locked }
+                val nextList = cfg.floatingTriggers.map { it.copy(locked = shouldLock) }
+                cfg = ClickerPreferences.saveTriggersOnly(this, nextList)
+                overlay?.syncTriggers(cfg.floatingTriggers)
+                Toast.makeText(
+                    this,
+                    if (shouldLock) "Da KHOA tat ca nut noi (san sang bam game)" else "Da MO KHOA (co the keo di chuyen nut)",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
             onTriggerSettingsRequested = { openTriggerPopup() },
             onToggleRecordOnRun = {
                 val nextRec = !cfg.recordOnRunEnabled
@@ -2359,14 +2816,23 @@ class RandomAutoClickService : AccessibilityService() {
                 overlay?.syncBarVisibility(false)
                 Toast.makeText(
                     this,
-                    "Da an thanh cong cu (Chi hien nut noi) · Mo lai trong App",
+                    "Da an thanh cong cu · Mo lai trong App",
                     Toast.LENGTH_SHORT
                 ).show()
             },
             onBarCollapsedChanged = { collapsed ->
                 cfg = ClickerPreferences.saveBarCollapsedOnly(this, collapsed)
             },
-            onCloseRequested = { stopClicking(); overlay?.hide() }
+            onCloseRequested = {
+                if (cfg.isTriggerMapMode()) {
+                    cfg = ClickerPreferences.saveBarVisibleOnly(this, false)
+                    overlay?.syncBarVisibility(false)
+                    Toast.makeText(this, "Da an thanh noi (nut Game Space van hoat dong) · Mo lai trong App", Toast.LENGTH_SHORT).show()
+                } else {
+                    stopClicking()
+                    overlay?.hide()
+                }
+            }
         )
         ContextCompat.registerReceiver(this, receiver, IntentFilter(ACTION_APPLY_CONFIG), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -2455,15 +2921,17 @@ class RandomAutoClickService : AccessibilityService() {
         cachedBounds = screenBounds()
         if (mgr.isOverlayVisible()) { stopClicking(); mgr.hide() }
         else mgr.show(
-            cfg.effectiveRadiusPx(), cfg.randomPointOrder, cfg.isMacroMode(), cfg.macroSteps.size,
-            cfg.floatingTriggers, cfg.floatingBarVisible, cfg.floatingBarCollapsed, cfg.recordOnRunEnabled
+            cfg.effectiveRadiusPx(), cfg.randomPointOrder, cfg.appMode, cfg.macroSteps.size,
+            cfg.floatingTriggers, cfg.floatingBarVisible, cfg.floatingBarCollapsed,
+            cfg.recordOnRunEnabled, cfg.triggerTargetsHidden
         )
     }
 
     fun reloadConfig() {
         cfg = ClickerPreferences.load(this)
         overlay?.refreshRadius(cfg.effectiveRadiusPx())
-        overlay?.syncModeAndTargets(cfg.isMacroMode(), cfg.macroSteps.size)
+        overlay?.syncModeAndTargets(cfg.appMode, cfg.macroSteps.size)
+        overlay?.syncTriggerTargetsHidden(cfg.triggerTargetsHidden)
         overlay?.syncTriggers(cfg.floatingTriggers)
         overlay?.syncRecordOnRun(cfg.recordOnRunEnabled)
         overlay?.syncBarVisibility(cfg.floatingBarVisible)
@@ -2476,10 +2944,8 @@ class RandomAutoClickService : AccessibilityService() {
         gestureSeq.incrementAndGet()
         mainHandler.removeCallbacks(uiCountdownTick)
         clickHandler.removeCallbacksAndMessages(null)
-        val boundProfile = slot.macroProfileId?.let { mid ->
-            ClickerPreferences.loadLibrary(this).firstOrNull { it.id == mid }
-        }
-        activeProfileOverride = boundProfile
+        // Zero-allocation Game Space trigger: read directly from RAM slot, never parse SharedPreferences/JSON
+        activeTriggerSlot = slot
         activeTriggerId = slot.id
         runOrigin = origin
         countingDown = false
@@ -2497,7 +2963,7 @@ class RandomAutoClickService : AccessibilityService() {
         gestureSeq.incrementAndGet()
         mainHandler.removeCallbacks(uiCountdownTick)
         clickHandler.removeCallbacksAndMessages(null)
-        activeProfileOverride = null
+        activeTriggerSlot = null
         activeTriggerId = null
         runOrigin = ORIGIN_BAR
         overlay?.setActiveTrigger(null)
@@ -2568,11 +3034,13 @@ class RandomAutoClickService : AccessibilityService() {
             }, stopDeadline)
         }
 
-        mainHandler.postDelayed({
-            if (running && sessionId.get() == activeSession) {
-                overlay?.setRunning(true)
-            }
-        }, 35L)
+        if (runOrigin == ORIGIN_BAR) {
+            mainHandler.postDelayed({
+                if (running && sessionId.get() == activeSession) {
+                    overlay?.setRunning(true)
+                }
+            }, 35L)
+        }
     }
 
     private fun flushRecordedRunMacroIfNeeded(wasBarOrigin: Boolean) {
@@ -2622,7 +3090,7 @@ class RandomAutoClickService : AccessibilityService() {
         countingDown = false
         runOrigin = ORIGIN_BAR
         activeTriggerId = null
-        activeProfileOverride = null
+        activeTriggerSlot = null
         countdownTargetUptimeMs = 0L
         sessionId.incrementAndGet()
         gestureSeq.incrementAndGet()
@@ -2634,9 +3102,12 @@ class RandomAutoClickService : AccessibilityService() {
         val finalOk = okTaps
         val finalFail = failTaps
         val updateUi = Runnable {
-            overlay?.setRunning(false)
-            if (finalOk > 0L || finalFail > 0L) {
-                overlay?.updateTapStatus(finalOk, finalFail, true)
+            overlay?.setActiveTrigger(null)
+            if (wasBar) {
+                overlay?.setRunning(false)
+                if (finalOk > 0L || finalFail > 0L) {
+                    overlay?.updateTapStatus(finalOk, finalFail, true)
+                }
             }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -2668,7 +3139,7 @@ class RandomAutoClickService : AccessibilityService() {
     private fun executeTapOnEngine(activeSession: Long) {
         if (!running || sessionId.get() != activeSession) return
         val activeCfg = cfg
-        val overrideProfile = activeProfileOverride
+        val directTrig = activeTriggerSlot
         val checkDuration = (runOrigin == ORIGIN_BAR || runOrigin == ORIGIN_TRIGGER_TOGGLE) &&
             activeCfg.stopMode == ClickerPreferences.MODE_DURATION
         if (checkDuration &&
@@ -2684,49 +3155,56 @@ class RandomAutoClickService : AccessibilityService() {
         }
 
         val (maxW, maxH) = cachedBounds
-        val centers: List<PointF> = if (overrideProfile != null && overrideProfile.normalizedPoints.isNotEmpty()) {
-            overrideProfile.normalizedPoints.map { np ->
-                PointF((np.x * maxW).coerceIn(4f, maxW), (np.y * maxH).coerceIn(4f, maxH))
+        val antiOn = activeCfg.antiDetectionEnabled
+        val effectiveRad = if (antiOn) max(activeCfg.radiusPx, activeCfg.antiDetectRadiusPx) else activeCfg.radiusPx
+
+        val centersCount: Int
+        val chosenIdx: Int
+        val startX: Float
+        val startY: Float
+        val holdMs: Long
+
+        if (directTrig != null) {
+            // Game Space fast path: 1 direct mapped point from RAM, zero allocation, zero overlay lookup
+            centersCount = 1
+            chosenIdx = 0
+            val tap = sampleCircle(
+                (directTrig.targetX * maxW).coerceIn(4f, maxW),
+                (directTrig.targetY * maxH).coerceIn(4f, maxH),
+                effectiveRad
+            )
+            startX = tap.x.coerceIn(4f, maxW)
+            startY = tap.y.coerceIn(4f, maxH)
+            holdMs = sampleHoldRangeWithAntiDetect(directTrig.minHoldMs, directTrig.maxHoldMs, activeCfg, antiOn)
+        } else {
+            val centers = overlay?.getTargetCenters().orEmpty()
+            if (centers.isEmpty()) {
+                mainHandler.post { if (sessionId.get() == activeSession) stopClicking() }
+                return
             }
-        } else {
-            overlay?.getTargetCenters().orEmpty()
+            val isMacro = activeCfg.isMacroMode()
+            centersCount = centers.size
+            chosenIdx = if (!isMacro && activeCfg.randomPointOrder && centers.size > 1) {
+                Random.nextInt(centers.size)
+            } else {
+                val i = seqIndex % centers.size
+                seqIndex = (i + 1) % centers.size
+                i
+            }
+            val pt = centers[chosenIdx]
+            val tap = sampleCircle(pt.x, pt.y, effectiveRad)
+            startX = tap.x.coerceIn(4f, maxW)
+            startY = tap.y.coerceIn(4f, maxH)
+            holdMs = if (isMacro) {
+                val step = activeCfg.macroSteps.getOrNull(chosenIdx)
+                if (step != null) sampleHoldRangeWithAntiDetect(step.minHoldMs, step.maxHoldMs, activeCfg, antiOn)
+                else sampleHoldRangeWithAntiDetect(activeCfg.minHoldMs, activeCfg.maxHoldMs, activeCfg, antiOn)
+            } else {
+                sampleHoldRangeWithAntiDetect(activeCfg.minHoldMs, activeCfg.maxHoldMs, activeCfg, antiOn)
+            }
+            pendingRecPt = PointF(startX / maxW, startY / maxH)
+            pendingRecHoldMs = holdMs
         }
-
-        if (centers.isEmpty()) {
-            mainHandler.post { if (sessionId.get() == activeSession) stopClicking() }
-            return
-        }
-
-        val isMacro = overrideProfile?.let { it.appMode == ClickerPreferences.APP_MODE_MACRO } ?: activeCfg.isMacroMode()
-        val chosenIdx = if (!isMacro && overrideProfile == null && activeCfg.randomPointOrder && centers.size > 1) {
-            Random.nextInt(centers.size)
-        } else {
-            val i = seqIndex % centers.size
-            seqIndex = (i + 1) % centers.size
-            i
-        }
-        val pt = centers[chosenIdx]
-
-        val baseRadius = overrideProfile?.radiusPx ?: activeCfg.radiusPx
-        val antiOn = overrideProfile?.antiDetectionEnabled ?: activeCfg.antiDetectionEnabled
-        val effectiveRad = if (antiOn) max(baseRadius, activeCfg.antiDetectRadiusPx) else baseRadius
-        val tap = sampleCircle(pt.x, pt.y, effectiveRad)
-        val startX = tap.x.coerceIn(4f, maxW)
-        val startY = tap.y.coerceIn(4f, maxH)
-
-        val steps = overrideProfile?.macroSteps ?: activeCfg.macroSteps
-        val minHoldDef = overrideProfile?.minHoldMs ?: activeCfg.minHoldMs
-        val maxHoldDef = overrideProfile?.maxHoldMs ?: activeCfg.maxHoldMs
-        val holdMs = if (isMacro) {
-            val step = steps.getOrNull(chosenIdx)
-            if (step != null) sampleHoldRangeWithAntiDetect(step.minHoldMs, step.maxHoldMs, activeCfg, antiOn)
-            else sampleHoldRangeWithAntiDetect(minHoldDef, maxHoldDef, activeCfg, antiOn)
-        } else {
-            sampleHoldRangeWithAntiDetect(minHoldDef, maxHoldDef, activeCfg, antiOn)
-        }
-
-        pendingRecPt = PointF(startX / maxW, startY / maxH)
-        pendingRecHoldMs = holdMs
 
         val token = gestureSeq.incrementAndGet()
         activeWatchdog?.let { clickHandler.removeCallbacks(it) }
@@ -2742,7 +3220,7 @@ class RandomAutoClickService : AccessibilityService() {
                     shizukuUpRunnable = null
                     val upOk = ShizukuTouchInjector.dispatchUp(downTime, startX, startY)
                     if (running && sessionId.get() == activeSession && gestureSeq.get() == token) {
-                        onGestureDoneOnEngine(activeSession, token, centers.size, chosenIdx, succeeded = upOk)
+                        onGestureDoneOnEngine(activeSession, token, centersCount, chosenIdx, succeeded = upOk)
                     }
                 }
                 shizukuUpRunnable = upTask
@@ -2758,18 +3236,18 @@ class RandomAutoClickService : AccessibilityService() {
 
         val watchdog = Runnable {
             if (running && sessionId.get() == activeSession && gestureSeq.get() == token) {
-                onGestureDoneOnEngine(activeSession, token, centers.size, chosenIdx, succeeded = false)
+                onGestureDoneOnEngine(activeSession, token, centersCount, chosenIdx, succeeded = false)
             }
         }
         activeWatchdog = watchdog
 
         val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
-                onGestureDoneOnEngine(activeSession, token, centers.size, chosenIdx, succeeded = true)
+                onGestureDoneOnEngine(activeSession, token, centersCount, chosenIdx, succeeded = true)
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                onGestureDoneOnEngine(activeSession, token, centers.size, chosenIdx, succeeded = false)
+                onGestureDoneOnEngine(activeSession, token, centersCount, chosenIdx, succeeded = false)
             }
         }, clickHandler)
 
@@ -2777,7 +3255,7 @@ class RandomAutoClickService : AccessibilityService() {
             clickHandler.postDelayed(watchdog, holdMs + 60L)
         } else {
             activeWatchdog = null
-            onGestureDoneOnEngine(activeSession, token, centers.size, chosenIdx, succeeded = false)
+            onGestureDoneOnEngine(activeSession, token, centersCount, chosenIdx, succeeded = false)
         }
     }
 
@@ -2794,23 +3272,21 @@ class RandomAutoClickService : AccessibilityService() {
         activeWatchdog = null
 
         val activeCfg = cfg
-        val overrideProfile = activeProfileOverride
-        val isMacro = overrideProfile?.let { it.appMode == ClickerPreferences.APP_MODE_MACRO } ?: activeCfg.isMacroMode()
-        val antiOn = overrideProfile?.antiDetectionEnabled ?: activeCfg.antiDetectionEnabled
-        val steps = overrideProfile?.macroSteps ?: activeCfg.macroSteps
-        val minIntDef = overrideProfile?.minIntervalMs ?: activeCfg.minIntervalMs
-        val maxIntDef = overrideProfile?.maxIntervalMs ?: activeCfg.maxIntervalMs
+        val directTrig = activeTriggerSlot
+        val antiOn = activeCfg.antiDetectionEnabled
 
-        val sampledWaitMs = if (isMacro) {
-            val step = steps.getOrNull(stepIdx)
+        val sampledWaitMs = if (directTrig != null) {
+            sampleDelayRangeWithAntiDetect(directTrig.minIntervalMs, directTrig.maxIntervalMs, activeCfg, antiOn)
+        } else if (activeCfg.isMacroMode()) {
+            val step = activeCfg.macroSteps.getOrNull(stepIdx)
             if (step != null) sampleDelayRangeWithAntiDetect(step.minDelayMs, step.maxDelayMs, activeCfg, antiOn)
-            else sampleDelayRangeWithAntiDetect(minIntDef, maxIntDef, activeCfg, antiOn)
+            else sampleDelayRangeWithAntiDetect(activeCfg.minIntervalMs, activeCfg.maxIntervalMs, activeCfg, antiOn)
         } else {
-            sampleDelayRangeWithAntiDetect(minIntDef, maxIntDef, activeCfg, antiOn)
+            sampleDelayRangeWithAntiDetect(activeCfg.minIntervalMs, activeCfg.maxIntervalMs, activeCfg, antiOn)
         }
 
         if (succeeded) {
-            if (runOrigin == ORIGIN_BAR && activeCfg.recordOnRunEnabled) {
+            if (directTrig == null && runOrigin == ORIGIN_BAR && activeCfg.recordOnRunEnabled) {
                 val pt = pendingRecPt
                 if (pt != null) {
                     synchronized(recordedSteps) {
@@ -2826,11 +3302,12 @@ class RandomAutoClickService : AccessibilityService() {
             if (tapsInCycle >= centersCount) {
                 tapsInCycle = 0
                 completedCycles += 1L
+                // CRITICAL: When holding a Game Space trigger (ORIGIN_TRIGGER_HOLD), NEVER stop until finger UP!
                 if (runOrigin == ORIGIN_TRIGGER_TAP) {
                     val okSnapshot = okTaps
                     val failSnapshot = failTaps
                     mainHandler.post {
-                        overlay?.updateTapStatus(okSnapshot, failSnapshot, true)
+                        if (directTrig == null) overlay?.updateTapStatus(okSnapshot, failSnapshot, true)
                         if (sessionId.get() == activeSession) stopClicking()
                     }
                     return
@@ -2875,7 +3352,9 @@ class RandomAutoClickService : AccessibilityService() {
             clickHandler.postDelayed({ executeTapOnEngine(activeSession) }, waitMs)
         }
 
-        // Throttle floating bar counter redraws so SurfaceFlinger stays smooth during touch conflicts
+        // Skip toolbar counter redraws completely during Game Space floating trigger taps for max FPS smoothness
+        if (directTrig != null) return
+
         val nowUi = SystemClock.uptimeMillis()
         val shouldUpdateUi = if (succeeded) {
             (nowUi - lastUiStatusAtMs) >= 300L
@@ -2936,8 +3415,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatusDesc: TextView
     private lateinit var btnModeStandard: TextView
     private lateinit var btnModeMacro: TextView
+    private lateinit var btnModeTriggerMap: TextView
     private lateinit var standardSection: LinearLayout
     private lateinit var macroSection: LinearLayout
+    private lateinit var triggerCard: LinearLayout
     private lateinit var macroStepsContainer: LinearLayout
     private lateinit var tvMacroCount: TextView
 
@@ -2961,9 +3442,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var edtAntiHoldJitter: EditText
     private lateinit var chkRandomOrder: CheckBox
     private lateinit var chkRecordOnRun: CheckBox
+    private lateinit var chkHideTriggerTargets: CheckBox
+    private lateinit var btnLockAllTriggers: TextView
     private lateinit var tvTriggersTitle: TextView
     private lateinit var triggersContainer: LinearLayout
     private lateinit var btnAddTrigger: TextView
+    private lateinit var btnRemoveTrigger: TextView
     private lateinit var rgDisplayMode: RadioGroup
     private lateinit var rbDisplayBoth: RadioButton
     private lateinit var rbDisplayTriggerOnly: RadioButton
@@ -3050,6 +3534,7 @@ class MainActivity : AppCompatActivity() {
         val latest = ClickerPreferences.load(this)
         chkRandomOrder.isChecked = latest.randomPointOrder
         chkRecordOnRun.isChecked = latest.recordOnRunEnabled
+        chkHideTriggerTargets.isChecked = latest.triggerTargetsHidden
         triggersDraft.clear()
         triggersDraft.addAll(latest.floatingTriggers)
         renderTriggerSlots()
@@ -3251,8 +3736,8 @@ class MainActivity : AppCompatActivity() {
         engineCard.addView(label("Luu y: Neu Shizuku chua bat hoac bi ROM chan, app tu quay ve Tro nang de khong bi mat dieu khien.", 11f, false, "#475569", topDp = 4))
         card.addView(engineCard)
 
-        // Mode switcher: Standard vs Sequential Macro
-        card.addView(label("Chon che do hoat dong", 13f, true, "#475569", topDp = 14))
+        // Mode switcher: 3 modes (Standard / Macro Sequence / Game Space Trigger Map)
+        card.addView(label("Chon che do hoat dong (3 thanh cong cu rieng)", 13f, true, "#475569", topDp = 14))
         val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
@@ -3260,22 +3745,30 @@ class MainActivity : AppCompatActivity() {
             layoutParams = marginLp(topDp = 6)
         }
         btnModeStandard = TextView(this).apply {
-            text = "Auto Click Thuong"
+            text = "Click Thuong"
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(typeface, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
             setOnClickListener { switchAppMode(ClickerPreferences.APP_MODE_STANDARD) }
         }
         btnModeMacro = TextView(this).apply {
-            text = "Macro Trinh Tu (1->2->3)"
+            text = "Macro (1->2->3)"
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(typeface, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4) }
             setOnClickListener { switchAppMode(ClickerPreferences.APP_MODE_MACRO) }
         }
-        modeRow.addView(btnModeStandard); modeRow.addView(btnModeMacro)
+        btnModeTriggerMap = TextView(this).apply {
+            text = "Nut noi Game"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4) }
+            setOnClickListener { switchAppMode(ClickerPreferences.APP_MODE_TRIGGER_MAP) }
+        }
+        modeRow.addView(btnModeStandard); modeRow.addView(btnModeMacro); modeRow.addView(btnModeTriggerMap)
         card.addView(modeRow)
 
         // ===== MACRO LIBRARY & GAME SPACE IMPORTER =====
@@ -3489,8 +3982,8 @@ class MainActivity : AppCompatActivity() {
         })
         card.addView(macroSection)
 
-        // ===== UP TO 4 NAMED FLOATING TRIGGER BUTTONS =====
-        val triggerCard = LinearLayout(this).apply {
+        // ===== UP TO 10 GAME SPACE FLOATING TRIGGER <-> TARGET PAIRS =====
+        triggerCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
             background = boxBg("#F0F9FF", "#7DD3FC", 12)
@@ -3500,11 +3993,29 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        tvTriggersTitle = label("Nut tron noi kich hoat Macro (1/${ClickerPreferences.MAX_TRIGGERS})", 13f, true, "#0C4A6E").apply {
+        tvTriggersTitle = label("Nut noi Game Space (1/${ClickerPreferences.MAX_TRIGGERS})", 13f, true, "#0C4A6E").apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        btnRemoveTrigger = TextView(this).apply {
+            text = "- Xoa"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            background = boxBg("#FFFFFF", "#94A3B8", 8)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { rightMargin = dp(6) }
+            setOnClickListener {
+                if (triggersDraft.size <= 1) return@setOnClickListener
+                triggersDraft.removeAt(triggersDraft.lastIndex)
+                renderTriggerSlots()
+            }
+        }
         btnAddTrigger = TextView(this).apply {
-            text = "+ Them nut"
+            text = "+ Them"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTypeface(typeface, Typeface.BOLD)
@@ -3517,21 +4028,64 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 val idx = triggersDraft.size
+                val defName = ClickerPreferences.DEFAULT_TRIGGER_NAMES.getOrElse(idx) { "T${idx + 1}" }
                 val newSlot = ClickerPreferences.TriggerSlot(
                     id = "trig-${System.currentTimeMillis()}-${idx + 1}",
-                    name = "NUT ${idx + 1}",
+                    name = defName,
                     enabled = true,
-                    sizeDp = 68,
+                    sizeDp = 60,
                     mode = ClickerPreferences.TRIGGER_MODE_HOLD,
-                    locked = false
+                    locked = false,
+                    minIntervalMs = 20L,
+                    maxIntervalMs = 45L,
+                    minHoldMs = 15L,
+                    maxHoldMs = 25L,
+                    targetX = (0.35f + (idx % 4) * 0.08f).coerceIn(0.1f, 0.9f),
+                    targetY = (0.45f + (idx / 4) * 0.14f).coerceIn(0.15f, 0.85f)
                 )
                 triggersDraft.add(newSlot)
                 renderTriggerSlots()
             }
         }
-        trigHeader.addView(tvTriggersTitle); trigHeader.addView(btnAddTrigger)
+        trigHeader.addView(tvTriggersTitle); trigHeader.addView(btnRemoveTrigger); trigHeader.addView(btnAddTrigger)
         triggerCard.addView(trigHeader)
-        triggerCard.addView(label("Moi nut co the doi ten (chi hien ten, khong icon), chon kich thuoc va gan 1 ban Macro rieng tu bo luu tru.", 11f, false, "#0369A1", topDp = 4))
+        triggerCard.addView(label("Keo nut tron (A, B...) va tam ngam (a, b...) trong game. Nhan giu se chay lap lien tuc den khi nha tay (khong bi khung).", 11f, false, "#0369A1", topDp = 4))
+
+        val trigOptsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = marginLp(topDp = 6)
+        }
+        chkHideTriggerTargets = CheckBox(this).apply {
+            text = "An tam ngam (a, b, c...)"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#0F172A"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnCheckedChangeListener { _, isChecked ->
+                ClickerPreferences.saveTriggerTargetsHiddenOnly(this@MainActivity, isChecked)
+                sendBroadcast(Intent(RandomAutoClickService.ACTION_APPLY_CONFIG).setPackage(packageName))
+                RandomAutoClickService.instance?.reloadConfig()
+            }
+        }
+        btnLockAllTriggers = TextView(this).apply {
+            text = "Khoa het"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = boxBg("#D97706", "#D97706", 8)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener {
+                val shouldLock = triggersDraft.any { !it.locked }
+                for (i in triggersDraft.indices) {
+                    triggersDraft[i] = triggersDraft[i].copy(locked = shouldLock)
+                }
+                renderTriggerSlots()
+                saveAndApply()
+            }
+        }
+        trigOptsRow.addView(chkHideTriggerTargets); trigOptsRow.addView(btnLockAllTriggers)
+        triggerCard.addView(trigOptsRow)
 
         triggersContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3641,15 +4195,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateModeUi() {
+        val isStd = currentAppMode == ClickerPreferences.APP_MODE_STANDARD
         val isMacro = currentAppMode == ClickerPreferences.APP_MODE_MACRO
-        standardSection.visibility = if (isMacro) View.GONE else View.VISIBLE
-        macroSection.visibility = if (isMacro) View.VISIBLE else View.GONE
+        val isTrig = currentAppMode == ClickerPreferences.APP_MODE_TRIGGER_MAP
 
-        btnModeStandard.background = if (!isMacro) boxBg("#FFFFFF", "#CBD5E1", 9) else null
-        btnModeStandard.setTextColor(Color.parseColor(if (!isMacro) "#0F172A" else "#64748B"))
+        standardSection.visibility = if (isStd) View.VISIBLE else View.GONE
+        macroSection.visibility = if (isMacro) View.VISIBLE else View.GONE
+        triggerCard.visibility = if (isTrig) View.VISIBLE else View.GONE
+
+        btnModeStandard.background = if (isStd) boxBg("#FFFFFF", "#CBD5E1", 9) else null
+        btnModeStandard.setTextColor(Color.parseColor(if (isStd) "#0F172A" else "#64748B"))
 
         btnModeMacro.background = if (isMacro) boxBg("#4F46E5", "#4F46E5", 9) else null
         btnModeMacro.setTextColor(Color.parseColor(if (isMacro) "#FFFFFF" else "#64748B"))
+
+        btnModeTriggerMap.background = if (isTrig) boxBg("#0284C7", "#0284C7", 9) else null
+        btnModeTriggerMap.setTextColor(Color.parseColor(if (isTrig) "#FFFFFF" else "#64748B"))
     }
 
     private fun syncDraftFromStepInputs() {
@@ -3809,12 +4370,6 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     val remaining = ClickerPreferences.loadLibrary(this@MainActivity).filterNot { it.id == profile.id }
                     ClickerPreferences.saveLibrary(this@MainActivity, remaining)
-                    val cleared = triggersDraft.map { t ->
-                        if (t.macroProfileId == profile.id) t.copy(macroProfileId = null) else t
-                    }
-                    triggersDraft.clear(); triggersDraft.addAll(cleared)
-                    ClickerPreferences.saveTriggersOnly(this@MainActivity, cleared)
-                    renderTriggerSlots()
                     renderMacroLibrary()
                 }
             }
@@ -3846,15 +4401,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderTriggerSlots() {
         if (!::triggersContainer.isInitialized) return
-        val savedList = ClickerPreferences.loadLibrary(this)
-        tvTriggersTitle.text = "Nut tron noi kich hoat Macro (${triggersDraft.size}/${ClickerPreferences.MAX_TRIGGERS})"
+        tvTriggersTitle.text = "Nut noi Game Space (${triggersDraft.size}/${ClickerPreferences.MAX_TRIGGERS})"
         btnAddTrigger.alpha = if (triggersDraft.size >= ClickerPreferences.MAX_TRIGGERS) 0.45f else 1f
+        btnRemoveTrigger.alpha = if (triggersDraft.size <= 1) 0.45f else 1f
+        val allLocked = triggersDraft.isNotEmpty() && triggersDraft.all { it.locked }
+        btnLockAllTriggers.text = if (allLocked) "Mo khoa het" else "Khoa het"
+        btnLockAllTriggers.background = boxBg(if (allLocked) "#059669" else "#D97706", if (allLocked) "#059669" else "#D97706", 8)
         triggersContainer.removeAllViews()
-
-        val macroLabels = listOf("-- Dung cau hinh hien tai --") + savedList.map { it.name }
 
         triggersDraft.forEachIndexed { idx, slot ->
             val slotId = slot.id
+            val defName = ClickerPreferences.DEFAULT_TRIGGER_NAMES.getOrElse(idx) { "T${idx + 1}" }
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(10), dp(10), dp(10), dp(10))
@@ -3904,7 +4461,7 @@ class MainActivity : AppCompatActivity() {
             box.addView(top)
 
             val edtName = EditText(this).apply {
-                hint = "Ten nut (vd: BONG, BAN, MK47)"
+                hint = "Ten nut (vd: A, B, BAN)"
                 setText(slot.name)
                 filters = arrayOf(InputFilter.LengthFilter(12))
                 setTextColor(Color.parseColor("#0F172A"))
@@ -3912,42 +4469,42 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 background = boxBg("#F8FAFC", "#CBD5E1", 8)
                 layoutParams = marginLp(topDp = 4, heightDp = 38)
-                setOnFocusChangeListener { _, _ ->
-                    val pos = triggersDraft.indexOfFirst { it.id == slotId }
-                    if (pos >= 0) triggersDraft[pos] = triggersDraft[pos].copy(name = text.toString().trim().ifEmpty { triggersDraft[pos].name }.take(12))
-                }
                 addTextChangedListener(object : android.text.TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                     override fun afterTextChanged(s: android.text.Editable?) {
                         val pos = triggersDraft.indexOfFirst { it.id == slotId }
-                        if (pos >= 0) triggersDraft[pos] = triggersDraft[pos].copy(name = s?.toString().orEmpty().trim().ifEmpty { "NUT ${pos + 1}" }.take(12))
+                        if (pos >= 0) triggersDraft[pos] = triggersDraft[pos].copy(name = s?.toString().orEmpty().trim().ifEmpty { defName }.take(12))
                     }
                 })
             }
             box.addView(label("Ten hien thi tren nut (khong icon):", 10.5f, false, "#475569", topDp = 4))
             box.addView(edtName)
 
-            val spMacro = Spinner(this).apply {
-                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, macroLabels)
-                layoutParams = marginLp(topDp = 4, heightDp = 38)
-                val initialSel = if (slot.macroProfileId != null) {
-                    savedList.indexOfFirst { it.id == slot.macroProfileId }.let { if (it >= 0) it + 1 else 0 }
-                } else 0
-                setSelection(initialSel)
-                onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                    override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+            val edtMinI = numInput("Nghi Min").apply { setText(slot.minIntervalMs.toString()); textSize = 12f }
+            val edtMaxI = numInput("Nghi Max").apply { setText(slot.maxIntervalMs.toString()); textSize = 12f }
+            val edtMinH = numInput("Giu Min").apply { setText(slot.minHoldMs.toString()); textSize = 12f }
+            val edtMaxH = numInput("Giu Max").apply { setText(slot.maxHoldMs.toString()); textSize = 12f }
+            fun bindNumWatcher(edt: EditText, updater: (ClickerPreferences.TriggerSlot, Long) -> ClickerPreferences.TriggerSlot) {
+                edt.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                    override fun afterTextChanged(s: android.text.Editable?) {
+                        val v = s?.toString()?.toLongOrNull() ?: return
                         val pos = triggersDraft.indexOfFirst { it.id == slotId }
-                        if (pos >= 0) {
-                            val chosenId = if (position > 0) savedList.getOrNull(position - 1)?.id else null
-                            triggersDraft[pos] = triggersDraft[pos].copy(macroProfileId = chosenId)
-                        }
+                        if (pos >= 0) triggersDraft[pos] = updater(triggersDraft[pos], v)
                     }
-                    override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-                }
+                })
             }
-            box.addView(label("Macro gan cho nut nay:", 10.5f, false, "#475569", topDp = 6))
-            box.addView(spMacro)
+            bindNumWatcher(edtMinI) { s, v -> s.copy(minIntervalMs = v) }
+            bindNumWatcher(edtMaxI) { s, v -> s.copy(maxIntervalMs = v) }
+            bindNumWatcher(edtMinH) { s, v -> s.copy(minHoldMs = v) }
+            bindNumWatcher(edtMaxH) { s, v -> s.copy(maxHoldMs = v) }
+
+            box.addView(label("Thoi gian nghi giua 2 lan cham Min / Max (ms):", 10.5f, false, "#475569", topDp = 6))
+            box.addView(twoColRow(edtMinI, edtMaxI))
+            box.addView(label("Thoi gian cham giu Min / Max (ms):", 10.5f, false, "#475569", topDp = 6))
+            box.addView(twoColRow(edtMinH, edtMaxH))
 
             val tvSz = label("Kich thuoc: ${slot.sizeDp} dp", 10.5f, true, "#0369A1", topDp = 6)
             val skSz = SeekBar(this).apply {
@@ -3966,8 +4523,8 @@ class MainActivity : AppCompatActivity() {
             }
             box.addView(tvSz); box.addView(skSz)
 
-            val rbH = RadioButton(this).apply { id = View.generateViewId(); text = "Giu"; textSize = 11f; setTextColor(Color.parseColor("#0F172A")) }
-            val rbT = RadioButton(this).apply { id = View.generateViewId(); text = "1x"; textSize = 11f; setTextColor(Color.parseColor("#0F172A")) }
+            val rbH = RadioButton(this).apply { id = View.generateViewId(); text = "Giu lap"; textSize = 11f; setTextColor(Color.parseColor("#0F172A")) }
+            val rbT = RadioButton(this).apply { id = View.generateViewId(); text = "1 luot"; textSize = 11f; setTextColor(Color.parseColor("#0F172A")) }
             val rbG = RadioButton(this).apply { id = View.generateViewId(); text = "B/T"; textSize = 11f; setTextColor(Color.parseColor("#0F172A")) }
             val rg = RadioGroup(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -4102,6 +4659,7 @@ class MainActivity : AppCompatActivity() {
 
         chkRandomOrder.isChecked = c.randomPointOrder
         chkRecordOnRun.isChecked = c.recordOnRunEnabled
+        chkHideTriggerTargets.isChecked = c.triggerTargetsHidden
         triggersDraft.clear()
         triggersDraft.addAll(c.floatingTriggers)
         renderTriggerSlots()
@@ -4136,7 +4694,8 @@ class MainActivity : AppCompatActivity() {
             minInt, maxInt, rad, minH, maxH, chkRandomOrder.isChecked,
             stopMode, startDelay, dur, cycles, chkAntiDetect.isChecked, antiInt, antiRad, antiHold,
             firstTrig.enabled, firstTrig.sizeDp, firstTrig.mode, firstTrig.locked,
-            showBar, prev.floatingBarCollapsed, triggersDraft, chkRecordOnRun.isChecked
+            showBar, prev.floatingBarCollapsed, triggersDraft, chkRecordOnRun.isChecked,
+            triggerTargetsHidden = chkHideTriggerTargets.isChecked
         )
         triggersDraft.clear()
         triggersDraft.addAll(saved.floatingTriggers)
@@ -4161,12 +4720,16 @@ class MainActivity : AppCompatActivity() {
         sendBroadcast(Intent(RandomAutoClickService.ACTION_APPLY_CONFIG).setPackage(packageName))
         RandomAutoClickService.instance?.reloadConfig()
 
-        val modeTxt = if (saved.isMacroMode()) "Macro ${saved.macroSteps.size} buoc" else "Auto Click"
+        val modeTxt = when (saved.appMode) {
+            ClickerPreferences.APP_MODE_MACRO -> "Macro ${saved.macroSteps.size} buoc"
+            ClickerPreferences.APP_MODE_TRIGGER_MAP -> "Game Space ${saved.floatingTriggers.count { it.enabled }} nut"
+            else -> "Click Thuong"
+        }
         val delayTxt = if (saved.startDelaySec > 0L) " · Cho ${saved.startDelaySec}s" else ""
         val durTxt = if (saved.stopMode == ClickerPreferences.MODE_DURATION) " · Bat ${saved.runDurationSec}s" else ""
         Toast.makeText(
             this,
-            "Da luu [${modeTxt}]${delayTxt}${durTxt} · ${saved.floatingTriggers.count { it.enabled }} nut noi",
+            "Da luu [${modeTxt}]${delayTxt}${durTxt}",
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -4256,7 +4819,6 @@ class MacroStudioActivity : AppCompatActivity() {
     private lateinit var btnModePlace: TextView
     private lateinit var btnModeRec: TextView
     private lateinit var edtName: EditText
-    private lateinit var spBindTrigger: Spinner
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -4413,8 +4975,6 @@ class MacroStudioActivity : AppCompatActivity() {
         root.addView(tvInfo)
 
         // Bottom save row
-        val cfgNow = ClickerPreferences.load(this)
-        val triggerLabels = listOf("-- Khong gan nut --") + cfgNow.floatingTriggers.map { "Gan: ${it.name}" }
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -4435,18 +4995,9 @@ class MacroStudioActivity : AppCompatActivity() {
                 setStroke(dp(1), Color.parseColor("#475569"))
                 cornerRadius = dp(8).toFloat()
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1.2f)
-        }
-        spBindTrigger = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MacroStudioActivity, android.R.layout.simple_spinner_dropdown_item, triggerLabels)
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = dp(8).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1.6f)
         }
         bottomRow.addView(edtName)
-        bottomRow.addView(spBindTrigger)
         bottomRow.addView(chipBtn("+Diem", "#334155") {
             if (points.size < ClickerPreferences.MAX_STEPS) {
                 points.add(StudioPoint(0.5f, 0.5f, 110L, 20L))
@@ -4510,16 +5061,6 @@ class MacroStudioActivity : AppCompatActivity() {
         )
         val nextLib = (listOf(profile) + ClickerPreferences.loadLibrary(this)).take(50)
         ClickerPreferences.saveLibrary(this, nextLib)
-
-        val bindPos = spBindTrigger.selectedItemPosition
-        if (bindPos > 0) {
-            val targetSlot = c.floatingTriggers.getOrNull(bindPos - 1)
-            if (targetSlot != null) {
-                ClickerPreferences.updateTriggerSlot(this, targetSlot.id) {
-                    it.copy(macroProfileId = profile.id, enabled = true)
-                }
-            }
-        }
         sendBroadcast(Intent(RandomAutoClickService.ACTION_APPLY_CONFIG).setPackage(packageName))
         RandomAutoClickService.instance?.reloadConfig()
         Toast.makeText(this, "Da luu '${name}' vao thu vien!", Toast.LENGTH_SHORT).show()
