@@ -100,10 +100,15 @@ object ClickerPreferences {
     private const val KEY_BAR_COLLAPSED = "floating_bar_collapsed"
     private const val KEY_RECORD_ON_RUN = "record_on_run_enabled"
     private const val KEY_TOUCH_ENGINE = "touch_engine"
+    private const val KEY_SHIZUKU_SOURCE = "shizuku_source"
     private const val KEY_TRIGGER_TARGETS_HIDDEN = "trigger_targets_hidden"
 
     const val ENGINE_ACCESSIBILITY = "accessibility"
     const val ENGINE_SHIZUKU = "shizuku"
+
+    const val SHIZUKU_SRC_TOUCHSCREEN = "touchscreen"
+    const val SHIZUKU_SRC_MOUSE = "mouse"
+    const val SHIZUKU_SRC_STYLUS = "stylus"
 
     const val APP_MODE_STANDARD = "standard"
     const val APP_MODE_MACRO = "macro"
@@ -125,28 +130,28 @@ object ClickerPreferences {
     const val MAX_TRIGGER_SIZE_DP = 130
     val DEFAULT_TRIGGER_NAMES = arrayOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J")
 
-    const val DEFAULT_APP_MODE = "trigger_map"
+    const val DEFAULT_APP_MODE = "standard"
     const val DEFAULT_TRIGGER_TARGETS_HIDDEN = false
-    const val DEFAULT_MACRO_STEPS_RAW = "15,15,15,25;110,110,15,25"
-    const val DEFAULT_MIN_INTERVAL = 400L
-    const val DEFAULT_MAX_INTERVAL = 1200L
-    const val DEFAULT_RADIUS = 0f
+    const val DEFAULT_MACRO_STEPS_RAW = "100,100,15,25;100,100,15,25;100,100,15,25"
+    const val DEFAULT_MIN_INTERVAL = 110L
+    const val DEFAULT_MAX_INTERVAL = 110L
+    const val DEFAULT_RADIUS = 10f
     const val DEFAULT_MIN_HOLD = 15L
-    const val DEFAULT_MAX_HOLD = 25L
+    const val DEFAULT_MAX_HOLD = 15L
     const val DEFAULT_RANDOM_ORDER = false
-    const val DEFAULT_STOP_MODE = "infinite"
-    const val DEFAULT_START_DELAY = 0L
-    const val DEFAULT_RUN_DURATION = 300L
+    const val DEFAULT_STOP_MODE = "cycles"
+    const val DEFAULT_START_DELAY = 3L
+    const val DEFAULT_RUN_DURATION = 10L
     const val DEFAULT_STOP_CYCLES = 10L
-    const val DEFAULT_ANTI_DETECT = false
-    const val DEFAULT_ANTI_INT_JITTER = 12L
-    const val DEFAULT_ANTI_RADIUS = 4f
-    const val DEFAULT_ANTI_HOLD_JITTER = 5L
+    const val DEFAULT_ANTI_DETECT = true
+    const val DEFAULT_ANTI_INT_JITTER = 1L
+    const val DEFAULT_ANTI_RADIUS = 2f
+    const val DEFAULT_ANTI_HOLD_JITTER = 1L
     const val DEFAULT_TRIGGER_ENABLED = true
-    const val DEFAULT_TRIGGER_SIZE = 48
+    const val DEFAULT_TRIGGER_SIZE = 68
     const val DEFAULT_TRIGGER_MODE = "hold"
-    const val DEFAULT_TRIGGER_LOCKED = true
-    const val DEFAULT_TRIGGERS_JSON = "[{\"id\":\"trig-1\",\"name\":\"MACRO\",\"enabled\":true,\"sizePx\":48,\"mode\":\"hold\",\"locked\":true,\"macroProfileId\":null,\"minIntervalMs\":104,\"maxIntervalMs\":104,\"minHoldMs\":15,\"maxHoldMs\":15,\"targetX\":0.472,\"targetY\":0.531},{\"id\":\"trig-my7tfdo1-2\",\"name\":\"B\",\"enabled\":true,\"sizePx\":60,\"mode\":\"hold\",\"locked\":true,\"macroProfileId\":null,\"minIntervalMs\":20,\"maxIntervalMs\":45,\"minHoldMs\":15,\"maxHoldMs\":25,\"targetX\":0.611,\"targetY\":0.521}]"
+    const val DEFAULT_TRIGGER_LOCKED = false
+    const val DEFAULT_TRIGGERS_JSON = "[{\"id\":\"trig-1\",\"name\":\"MACRO\",\"enabled\":true,\"sizePx\":68,\"mode\":\"hold\",\"locked\":false,\"macroProfileId\":null,\"minIntervalMs\":20,\"maxIntervalMs\":45,\"minHoldMs\":15,\"maxHoldMs\":25,\"targetX\":0.56,\"targetY\":0.34}]"
     const val DEFAULT_BAR_VISIBLE = true
     const val DEFAULT_BAR_COLLAPSED = false
     const val DEFAULT_RECORD_ON_RUN = false
@@ -239,7 +244,8 @@ object ClickerPreferences {
         val floatingTriggers: List<TriggerSlot>,
         val recordOnRunEnabled: Boolean,
         val touchEngine: String = ENGINE_ACCESSIBILITY,
-        val triggerTargetsHidden: Boolean = false
+        val triggerTargetsHidden: Boolean = false,
+        val shizukuSource: String = SHIZUKU_SRC_TOUCHSCREEN
     ) {
         fun isMacroMode(): Boolean = appMode == APP_MODE_MACRO
         fun isTriggerMapMode(): Boolean = appMode == APP_MODE_TRIGGER_MAP
@@ -391,6 +397,12 @@ object ClickerPreferences {
         val recordOnRun = safeBool(p, KEY_RECORD_ON_RUN, DEFAULT_RECORD_ON_RUN)
         val rawEngine = safeStr(p, KEY_TOUCH_ENGINE, DEFAULT_TOUCH_ENGINE)
         val touchEngine = if (rawEngine == ENGINE_SHIZUKU) ENGINE_SHIZUKU else ENGINE_ACCESSIBILITY
+        val rawShizukuSrc = safeStr(p, KEY_SHIZUKU_SOURCE, SHIZUKU_SRC_TOUCHSCREEN)
+        val shizukuSource = when (rawShizukuSrc) {
+            SHIZUKU_SRC_MOUSE -> SHIZUKU_SRC_MOUSE
+            SHIZUKU_SRC_STYLUS -> SHIZUKU_SRC_STYLUS
+            else -> SHIZUKU_SRC_TOUCHSCREEN
+        }
         val targetsHidden = safeBool(p, KEY_TRIGGER_TARGETS_HIDDEN, DEFAULT_TRIGGER_TARGETS_HIDDEN)
 
         val fallbackSlot = TriggerSlot("trig-1", "A", triggerEnabled, triggerSize, triggerMode, triggerLocked)
@@ -404,7 +416,7 @@ object ClickerPreferences {
             stopMode, startDelay, duration, cycles,
             antiDetect, antiIntJitter, antiRad, antiHoldJitter,
             first.enabled, first.sizeDp, first.mode, first.locked,
-            barVisible, barCollapsed, triggers, recordOnRun, touchEngine, targetsHidden
+            barVisible, barCollapsed, triggers, recordOnRun, touchEngine, targetsHidden, shizukuSource
         )
     }
 
@@ -475,6 +487,7 @@ object ClickerPreferences {
         val first = cleanTriggers.first()
         val finalRecordOnRun = recordOnRun ?: prev.recordOnRunEnabled
         val finalEngine = prev.touchEngine
+        val finalShizukuSrc = prev.shizukuSource
         val finalTargetsHidden = triggerTargetsHidden ?: prev.triggerTargetsHidden
 
         prefs(context).edit()
@@ -503,6 +516,7 @@ object ClickerPreferences {
             .putBoolean(KEY_BAR_COLLAPSED, barCollapsed)
             .putBoolean(KEY_RECORD_ON_RUN, finalRecordOnRun)
             .putString(KEY_TOUCH_ENGINE, finalEngine)
+            .putString(KEY_SHIZUKU_SOURCE, finalShizukuSrc)
             .putBoolean(KEY_TRIGGER_TARGETS_HIDDEN, finalTargetsHidden)
             .apply()
 
@@ -512,13 +526,23 @@ object ClickerPreferences {
             stopMode, startDelay, duration, cycles,
             antiDetect, antiIntJitter, antiRad, antiHoldJitter,
             first.enabled, first.sizeDp, first.mode, first.locked,
-            barVisible, barCollapsed, cleanTriggers, finalRecordOnRun, finalEngine, finalTargetsHidden
+            barVisible, barCollapsed, cleanTriggers, finalRecordOnRun, finalEngine, finalTargetsHidden, finalShizukuSrc
         )
     }
 
     fun saveTouchEngineOnly(context: Context, engine: String): Config {
         val safeEngine = if (engine == ENGINE_SHIZUKU) ENGINE_SHIZUKU else ENGINE_ACCESSIBILITY
         prefs(context).edit().putString(KEY_TOUCH_ENGINE, safeEngine).apply()
+        return load(context)
+    }
+
+    fun saveShizukuSourceOnly(context: Context, src: String): Config {
+        val safeSrc = when (src) {
+            SHIZUKU_SRC_MOUSE -> SHIZUKU_SRC_MOUSE
+            SHIZUKU_SRC_STYLUS -> SHIZUKU_SRC_STYLUS
+            else -> SHIZUKU_SRC_TOUCHSCREEN
+        }
+        prefs(context).edit().putString(KEY_SHIZUKU_SOURCE, safeSrc).apply()
         return load(context)
     }
 
@@ -2716,6 +2740,7 @@ class RandomAutoClickService : AccessibilityService() {
     private var lastUiStatusAtMs = 0L
     private var lastUiFailAtMs = 0L
     private var shizukuUpRunnable: Runnable? = null
+    @Volatile private var engineNoticeShownForKey = ""
     private var pendingRecPt: PointF? = null
     private var pendingRecHoldMs: Long = 15L
     private val recordedSteps = mutableListOf<RecordedStep>()
@@ -2746,6 +2771,8 @@ class RandomAutoClickService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         cfg = ClickerPreferences.load(this)
+        ShizukuTouchInjector.setSourceMode(cfg.shizukuSource)
+        engineNoticeShownForKey = ""
         cachedBounds = screenBounds()
         overlay = FloatingOverlayManager(
             context = this,
@@ -2973,6 +3000,8 @@ class RandomAutoClickService : AccessibilityService() {
 
     fun reloadConfig() {
         cfg = ClickerPreferences.load(this)
+        ShizukuTouchInjector.setSourceMode(cfg.shizukuSource)
+        engineNoticeShownForKey = ""
         overlay?.refreshRadius(cfg.effectiveRadiusPx())
         overlay?.syncModeAndTargets(cfg.appMode, cfg.macroSteps.size)
         overlay?.syncTriggerTargetsHidden(cfg.triggerTargetsHidden)
@@ -2988,6 +3017,9 @@ class RandomAutoClickService : AccessibilityService() {
         gestureSeq.incrementAndGet()
         mainHandler.removeCallbacks(uiCountdownTick)
         clickHandler.removeCallbacksAndMessages(null)
+        shizukuUpRunnable = null
+        // Always release any pending virtual touch down before starting a fresh trigger burst
+        ShizukuTouchInjector.releaseIfHeld()
         // Always refresh real full-screen bounds in case orientation changed without onConfigurationChanged callback
         cachedBounds = screenBounds()
         // Read latest slot coords directly from RAM (never parse SharedPreferences/JSON)
@@ -3260,9 +3292,22 @@ class RandomAutoClickService : AccessibilityService() {
 
         // Shizuku FPS Engine (low-latency IInputManager injection, similar to Panda Touch Pro activation)
         if (activeCfg.touchEngine == ClickerPreferences.ENGINE_SHIZUKU) {
+            ShizukuTouchInjector.setSourceMode(activeCfg.shizukuSource)
             if (ShizukuTouchInjector.isReady()) {
                 val downTime = ShizukuTouchInjector.dispatchDown(startX, startY)
                 if (downTime != null) {
+                    val noticeKey = "shizuku_ok_${activeCfg.shizukuSource}"
+                    if (engineNoticeShownForKey != noticeKey) {
+                        engineNoticeShownForKey = noticeKey
+                        val srcLabel = ShizukuTouchInjector.activeSourceLabel()
+                        mainHandler.post {
+                            Toast.makeText(
+                                this@RandomAutoClickService,
+                                "Dang ban qua Shizuku (${srcLabel})",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                     activeWatchdog = null
                     val upTask = Runnable {
                         shizukuUpRunnable = null
@@ -3277,6 +3322,7 @@ class RandomAutoClickService : AccessibilityService() {
                 } else {
                     val err = ShizukuTouchInjector.consumeLastError()
                     if (err != null) {
+                        engineNoticeShownForKey = "shizuku_err"
                         mainHandler.post {
                             Toast.makeText(
                                 this@RandomAutoClickService,
@@ -3284,6 +3330,19 @@ class RandomAutoClickService : AccessibilityService() {
                                 Toast.LENGTH_LONG
                             ).show()
                         }
+                    }
+                }
+            } else {
+                val noticeKey = "shizuku_not_ready"
+                if (engineNoticeShownForKey != noticeKey) {
+                    engineNoticeShownForKey = noticeKey
+                    val reason = ShizukuTouchInjector.statusLabel(this@RandomAutoClickService)
+                    mainHandler.post {
+                        Toast.makeText(
+                            this@RandomAutoClickService,
+                            "Shizuku chua san sang (${reason}) -> Dang dung Tro nang (se bi khung!)",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
@@ -3514,6 +3573,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rgTouchEngine: RadioGroup
     private lateinit var rbEngineAccessibility: RadioButton
     private lateinit var rbEngineShizuku: RadioButton
+    private lateinit var rgShizukuSource: RadioGroup
+    private lateinit var rbSrcTouch: RadioButton
+    private lateinit var rbSrcMouse: RadioButton
+    private lateinit var rbSrcStylus: RadioButton
     private lateinit var tvShizukuStatus: TextView
     private lateinit var edtMacroName: EditText
     private lateinit var macroLibraryContainer: LinearLayout
@@ -3788,12 +3851,52 @@ class MainActivity : AppCompatActivity() {
             }
         }
         engineCard.addView(rgTouchEngine)
+        engineCard.addView(label("Kieu gui su kien Shizuku (thu doi neu bi khung di chuyen):", 11f, true, "#0F172A", topDp = 8))
+        rbSrcTouch = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Touchscreen (tuong thich game cao nhat)"
+            setTextColor(Color.parseColor("#0F172A"))
+            textSize = 11.5f
+        }
+        rbSrcMouse = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Mouse (thu tach luong giam khung khi di chuyen)"
+            setTextColor(Color.parseColor("#0F172A"))
+            textSize = 11.5f
+        }
+        rbSrcStylus = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Stylus (thu tach luong but cam ung)"
+            setTextColor(Color.parseColor("#0F172A"))
+            textSize = 11.5f
+        }
+        rgShizukuSource = RadioGroup(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = marginLp(topDp = 2)
+            addView(rbSrcTouch); addView(rbSrcMouse); addView(rbSrcStylus)
+            setOnCheckedChangeListener { _, checkedId ->
+                val src = when (checkedId) {
+                    rbSrcMouse.id -> ClickerPreferences.SHIZUKU_SRC_MOUSE
+                    rbSrcStylus.id -> ClickerPreferences.SHIZUKU_SRC_STYLUS
+                    else -> ClickerPreferences.SHIZUKU_SRC_TOUCHSCREEN
+                }
+                val cur = ClickerPreferences.load(this@MainActivity)
+                if (cur.shizukuSource != src) {
+                    ClickerPreferences.saveShizukuSourceOnly(this@MainActivity, src)
+                    ShizukuTouchInjector.setSourceMode(src)
+                    sendBroadcast(Intent(RandomAutoClickService.ACTION_APPLY_CONFIG).setPackage(packageName))
+                    RandomAutoClickService.instance?.reloadConfig()
+                    refreshShizukuStatus()
+                }
+            }
+        }
+        engineCard.addView(rgShizukuSource)
         tvShizukuStatus = label("", 11f, true, "#475569", topDp = 4)
         engineCard.addView(tvShizukuStatus)
         engineCard.addView(actionBtn("Cap quyen / Kich hoat Shizuku", "#059669", topDp = 8) {
             onShizukuActionClicked()
         })
-        engineCard.addView(label("Luu y: Neu Shizuku chua bat hoac bi ROM chan, app tu quay ve Tro nang de khong bi mat dieu khien.", 11f, false, "#475569", topDp = 4))
+        engineCard.addView(label("Luu y trung thuc: Tren Android 12-15 khong Root (RedMagicOS), injectInputEvent van co the bi InputDispatcher ngat nhip ngon tay that. Neu van khung, hay thu Mouse/Stylus hoac dung nut vai Game Space cua may.", 11f, false, "#475569", topDp = 4))
         card.addView(engineCard)
 
         // Mode switcher: 3 modes (Standard / Macro Sequence / Game Space Trigger Map)
@@ -4685,6 +4788,12 @@ class MainActivity : AppCompatActivity() {
         val c = ClickerPreferences.load(this)
         if (c.touchEngine == ClickerPreferences.ENGINE_SHIZUKU) rgTouchEngine.check(rbEngineShizuku.id)
         else rgTouchEngine.check(rbEngineAccessibility.id)
+        when (c.shizukuSource) {
+            ClickerPreferences.SHIZUKU_SRC_MOUSE -> rgShizukuSource.check(rbSrcMouse.id)
+            ClickerPreferences.SHIZUKU_SRC_STYLUS -> rgShizukuSource.check(rbSrcStylus.id)
+            else -> rgShizukuSource.check(rbSrcTouch.id)
+        }
+        ShizukuTouchInjector.setSourceMode(c.shizukuSource)
         refreshShizukuStatus()
         currentAppMode = c.appMode
         macroStepsDraft.clear()
