@@ -11,8 +11,8 @@ android {
         applicationId = "com.randomautoclicker"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "5.1"
+        versionCode = 18
+        versionName = "5.2"
     }
 
     buildTypes {
