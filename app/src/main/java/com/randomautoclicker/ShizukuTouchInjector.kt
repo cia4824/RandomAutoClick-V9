@@ -23,6 +23,11 @@ object ShizukuTouchInjector {
     private const val INJECT_MODE_ASYNC = 0
     private const val DEDICATED_POINTER_ID = 9
 
+    const val SRC_TOUCHSCREEN = "touchscreen"
+    const val SRC_MOUSE = "mouse"
+    const val SRC_STYLUS = "stylus"
+
+    @Volatile private var sourceMode: String = SRC_TOUCHSCREEN
     @Volatile private var bypassDone = false
     @Volatile private var cachedInputMgr: Any? = null
     @Volatile private var cachedInjectMethod: Method? = null
@@ -32,8 +37,27 @@ object ShizukuTouchInjector {
     @Volatile private var activeDownTime: Long? = null
     @Volatile private var activeX = 0f
     @Volatile private var activeY = 0f
+    @Volatile private var activeSourceMode: String = SRC_TOUCHSCREEN
     @Volatile private var lastError: String? = null
     @Volatile private var lastErrorShown = false
+
+    fun setSourceMode(mode: String) {
+        val next = when (mode) {
+            SRC_MOUSE -> SRC_MOUSE
+            SRC_STYLUS -> SRC_STYLUS
+            else -> SRC_TOUCHSCREEN
+        }
+        if (next != sourceMode) {
+            releaseIfHeld()
+            sourceMode = next
+        }
+    }
+
+    fun activeSourceLabel(): String = when (sourceMode) {
+        SRC_MOUSE -> "Mouse"
+        SRC_STYLUS -> "Stylus"
+        else -> "Touchscreen"
+    }
 
     fun consumeLastError(): String? {
         val e = lastError ?: return null
@@ -66,9 +90,9 @@ object ShizukuTouchInjector {
 
     fun statusLabel(context: Context): String {
         if (!isShizukuInstalled(context)) return "Chua cai app Shizuku"
-        if (!isBinderReady()) return "Chua khoi dong (bat qua Wireless Debugging)"
+        if (!isBinderReady()) return "Chua khoi dong (bam Start trong app Shizuku)"
         if (!hasPermission()) return "Da chay, chua cap quyen"
-        return "Da san sang (UID 2000 · Async)"
+        return "Da san sang (UID 2000 · ${activeSourceLabel()})"
     }
 
     @Synchronized
@@ -143,19 +167,37 @@ object ShizukuTouchInjector {
         eventTime: Long,
         action: Int,
         x: Float,
-        y: Float
+        y: Float,
+        mode: String
     ): MotionEvent {
+        val toolType = when (mode) {
+            SRC_MOUSE -> MotionEvent.TOOL_TYPE_MOUSE
+            SRC_STYLUS -> MotionEvent.TOOL_TYPE_STYLUS
+            else -> MotionEvent.TOOL_TYPE_FINGER
+        }
+        val source = when (mode) {
+            SRC_MOUSE -> InputDevice.SOURCE_MOUSE
+            SRC_STYLUS -> InputDevice.SOURCE_STYLUS
+            else -> InputDevice.SOURCE_TOUCHSCREEN
+        }
+        val pointerId = if (mode == SRC_TOUCHSCREEN) DEDICATED_POINTER_ID else 0
+        val deviceId = if (mode == SRC_TOUCHSCREEN) 0 else -1
+        val buttonState = if (mode == SRC_MOUSE && action == MotionEvent.ACTION_DOWN) {
+            MotionEvent.BUTTON_PRIMARY
+        } else {
+            0
+        }
         val props = arrayOf(
             MotionEvent.PointerProperties().apply {
-                id = DEDICATED_POINTER_ID
-                toolType = MotionEvent.TOOL_TYPE_FINGER
+                id = pointerId
+                this.toolType = toolType
             }
         )
         val coords = arrayOf(
             MotionEvent.PointerCoords().apply {
                 this.x = x
                 this.y = y
-                pressure = 1.0f
+                pressure = if (action == MotionEvent.ACTION_UP) 0f else 1.0f
                 size = 0.05f
             }
         )
@@ -167,12 +209,12 @@ object ShizukuTouchInjector {
             props,
             coords,
             0,
-            0,
+            buttonState,
             1.0f,
             1.0f,
+            deviceId,
             0,
-            0,
-            InputDevice.SOURCE_TOUCHSCREEN,
+            source,
             0
         )
         runCatching { setDisplayIdMethod?.invoke(ev, 0) }
@@ -202,14 +244,20 @@ object ShizukuTouchInjector {
     }
 
     fun dispatchDown(x: Float, y: Float): Long? {
+        // Never send two ACTION_DOWNs without an intervening ACTION_UP (prevents ACTION_CANCEL freezes)
+        if (activeDownTime != null) {
+            releaseIfHeld()
+        }
+        val mode = sourceMode
         val now = SystemClock.uptimeMillis()
-        val ev = buildTouchEvent(now, now, MotionEvent.ACTION_DOWN, x, y)
+        val ev = buildTouchEvent(now, now, MotionEvent.ACTION_DOWN, x, y, mode)
         return try {
             val ok = inject(ev)
             if (ok) {
                 activeDownTime = now
                 activeX = x
                 activeY = y
+                activeSourceMode = mode
                 now
             } else {
                 null
@@ -220,8 +268,9 @@ object ShizukuTouchInjector {
     }
 
     fun dispatchUp(downTime: Long, x: Float, y: Float): Boolean {
+        val mode = activeSourceMode
         val now = SystemClock.uptimeMillis().coerceAtLeast(downTime)
-        val ev = buildTouchEvent(downTime, now, MotionEvent.ACTION_UP, x, y)
+        val ev = buildTouchEvent(downTime, now, MotionEvent.ACTION_UP, x, y, mode)
         return try {
             inject(ev)
         } finally {
@@ -236,9 +285,10 @@ object ShizukuTouchInjector {
         val dt = activeDownTime ?: return
         val x = activeX
         val y = activeY
+        val mode = activeSourceMode
         activeDownTime = null
         val now = SystemClock.uptimeMillis().coerceAtLeast(dt)
-        val ev = buildTouchEvent(dt, now, MotionEvent.ACTION_UP, x, y)
+        val ev = buildTouchEvent(dt, now, MotionEvent.ACTION_UP, x, y, mode)
         try {
             inject(ev)
         } finally {
